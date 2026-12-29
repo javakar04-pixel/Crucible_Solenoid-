@@ -253,6 +253,7 @@
   let solenoids = [];
   let pinLocks = [];
   let mirrors = [];
+  let mirrorReceivers = [];
   let slagHazards = [];
   let splitDividers = [];
   let slagBurnTimer = 0;
@@ -578,18 +579,41 @@
   function setupLevelLayout(level) {
     slagHazards = createSlagHazards(level);
     splitDividers = createSplitDividers(level);
+    mirrors = createMirrors(level);
+    mirrorReceivers = createMirrorReceivers(level);
     for (const div of splitDividers) {
       resolveCircleRect(player, div);
     }
   }
 
-  function createMirrors() {
-    return [
+  function createMirrors(level = 1) {
+    const base = [
       { id: 1, solenoidId: 1, x: 480, y: 155, length: 72, thickness: 10, angle: Math.PI / 4, targetAngle: Math.PI / 4 },
       { id: 2, solenoidId: 2, x: 590, y: 320, length: 72, thickness: 10, angle: -Math.PI / 4, targetAngle: -Math.PI / 4 },
       { id: 3, solenoidId: 3, x: 370, y: 320, length: 72, thickness: 10, angle: -Math.PI / 4, targetAngle: -Math.PI / 4 },
       { id: 4, solenoidId: 4, x: 480, y: 485, length: 72, thickness: 10, angle: Math.PI / 4, targetAngle: Math.PI / 4 }
     ];
+    if (level < 2) return base;
+    // Level 2+: 8 rotating mirror panels (2 paired per switch) for multi-bounce puzzles
+    return [
+      ...base,
+      { id: 5, solenoidId: 1, x: 165, y: 105, length: 64, thickness: 10, angle: -Math.PI / 4, targetAngle: -Math.PI / 4 },
+      { id: 6, solenoidId: 2, x: 795, y: 105, length: 64, thickness: 10, angle: Math.PI / 4, targetAngle: Math.PI / 4 },
+      { id: 7, solenoidId: 3, x: 165, y: 535, length: 64, thickness: 10, angle: Math.PI / 4, targetAngle: Math.PI / 4 },
+      { id: 8, solenoidId: 4, x: 795, y: 535, length: 64, thickness: 10, angle: -Math.PI / 4, targetAngle: -Math.PI / 4 }
+    ];
+  }
+
+  function createMirrorReceivers(level = 1) {
+    if (level < 2) return [];
+    const receivers = [
+      { id: 1, x: 90, y: 82, radius: 17, charges: 0, maxCharges: 2, cooldown: 0 },
+      { id: 2, x: 870, y: 558, radius: 17, charges: 0, maxCharges: 2, cooldown: 0 }
+    ];
+    if (level >= 3) {
+      receivers.push({ id: 3, x: 870, y: 82, radius: 17, charges: 0, maxCharges: 2, cooldown: 0 });
+    }
+    return receivers;
   }
 
   function resolveCircleRect(entity, rect) {
@@ -775,7 +799,6 @@
     floatingTexts = [];
     solenoids = createSolenoids();
     pinLocks = createPinLocks();
-    mirrors = createMirrors();
     setupLevelLayout(wave);
     slagBurnTimer = 0;
     targetSwitchId = 1;
@@ -1303,12 +1326,61 @@
           b.y += ny * 6;
           b.lastMirrorId = m.id;
           b.ricocheted = true;
-          b.damage = Math.round(b.damage * 1.5);
+          b.bounces = (b.bounces || 0) + 1;
+          b.damage = Math.round(b.damage * 1.45);
           sfx.play('ricochet');
-          spawnParticles(b.x, b.y, '#7dd3fc', 6, 130);
+          spawnParticles(b.x, b.y, b.bounces >= 2 ? '#fbbf24' : '#7dd3fc', 6, 130);
           break;
         }
       }
+
+      // Check collision with Photonic Mirror Receivers (Advanced Ricochet Puzzles)
+      let hitReceiver = false;
+      for (const rec of mirrorReceivers) {
+        if (rec.cooldown > 0) continue;
+        if (Math.hypot(b.x - rec.x, b.y - rec.y) < rec.radius + b.radius) {
+          bullets.splice(i, 1);
+          hitReceiver = true;
+          if (!b.ricocheted) {
+            sfx.play('hit');
+            spawnParticles(rec.x, rec.y, '#94a3b8', 5, 90);
+            addFloatingText(rec.x, rec.y - 22, 'BOUNCE OFF MIRROR!', '#94a3b8');
+          } else {
+            const multiBounce = (b.bounces || 1) >= 2;
+            rec.charges += multiBounce ? 2 : 1;
+            sfx.play('beatPerfect');
+            spawnParticles(rec.x, rec.y, '#38bdf8', 12, 160);
+
+            if (rec.charges >= rec.maxCharges) {
+              rec.charges = 0;
+              rec.cooldown = 12.0;
+              const puzzleBonus = (multiBounce ? 1200 : 600) * multiplier;
+              score += puzzleBonus;
+              player.hp = Math.min(player.maxHp, player.hp + 10);
+              for (const lock of pinLocks) lock.locked = false;
+              shockwaves.push({
+                x: rec.x,
+                y: rec.y,
+                radius: rec.radius,
+                maxRadius: 210,
+                life: 0.45,
+                maxLife: 0.45
+              });
+              addShake(6, 0.2);
+              addFloatingText(
+                rec.x,
+                rec.y - 26,
+                multiBounce ? `PRISM MASTERWORK! +${puzzleBonus}` : `RICOCHET PUZZLE SOLVED! +${puzzleBonus}`,
+                '#fbbf24'
+              );
+            } else {
+              addFloatingText(rec.x, rec.y - 22, `PRISM CHARGED (${rec.charges}/${rec.maxCharges})`, '#38bdf8');
+            }
+          }
+          break;
+        }
+      }
+      if (hitReceiver) continue;
 
       // Split-Lane Divider blocks bullets (encourages mirror ricochets & lane positioning)
       let hitDivider = false;
@@ -1327,9 +1399,12 @@
       }
     }
 
-    // Smoothly rotate Mirror Panels toward their 45-degree target angles
+    // Smoothly rotate Mirror Panels & tick Photonic Receiver cooldowns
     for (const m of mirrors) {
       m.angle += (m.targetAngle - m.angle) * Math.min(1, 10 * dt);
+    }
+    for (const rec of mirrorReceivers) {
+      if (rec.cooldown > 0) rec.cooldown = Math.max(0, rec.cooldown - dt);
     }
 
     // Level 2+ Dual Target Sync countdown & arc flash
@@ -1862,6 +1937,49 @@
     }
   }
 
+  function drawMirrorReceivers() {
+    for (const rec of mirrorReceivers) {
+      const cooling = rec.cooldown > 0;
+      ctx.save();
+      ctx.translate(rec.x, rec.y);
+
+      // Outer target ring
+      ctx.strokeStyle = cooling ? '#52525b' : (rec.charges > 0 ? '#fbbf24' : '#38bdf8');
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, rec.radius + 4, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Diamond prism core
+      ctx.fillStyle = cooling ? '#18181b' : '#0c4a6e';
+      ctx.strokeStyle = cooling ? '#71717a' : '#7dd3fc';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, -rec.radius);
+      ctx.lineTo(rec.radius, 0);
+      ctx.lineTo(0, rec.radius);
+      ctx.lineTo(-rec.radius, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner glow
+      if (!cooling) {
+        ctx.fillStyle = rec.charges > 0 ? '#fbbf24' : '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(0, 0, 5 + rec.charges * 2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.font = '800 9px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#bae6fd';
+        ctx.fillText(`PRISM ${rec.charges}/${rec.maxCharges}`, 0, rec.radius + 14);
+      }
+
+      ctx.restore();
+    }
+  }
+
   function drawMirrors() {
     for (const m of mirrors) {
       ctx.save();
@@ -1989,6 +2107,7 @@
     drawSolenoids();
     drawPinLocks();
     drawMirrors();
+    drawMirrorReceivers();
 
     // Shockwaves
     for (const sw of shockwaves) {
