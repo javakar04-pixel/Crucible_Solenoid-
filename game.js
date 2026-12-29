@@ -9,6 +9,7 @@
   // UI elements
   const hud = document.getElementById('hud');
   const startScreen = document.getElementById('startScreen');
+  const instructionsScreen = document.getElementById('instructionsScreen');
   const pauseScreen = document.getElementById('pauseScreen');
   const gameOverScreen = document.getElementById('gameOverScreen');
 
@@ -25,6 +26,10 @@
   const newRecordBadge = document.getElementById('newRecordBadge');
 
   const startBtn = document.getElementById('startBtn');
+  const instructionsBtn = document.getElementById('instructionsBtn');
+  const restartFromMenuBtn = document.getElementById('restartFromMenuBtn');
+  const backFromInstructionsBtn = document.getElementById('backFromInstructionsBtn');
+  const playFromInstructionsBtn = document.getElementById('playFromInstructionsBtn');
   const resumeBtn = document.getElementById('resumeBtn');
   const restartFromPauseBtn = document.getElementById('restartFromPauseBtn');
   const restartBtn = document.getElementById('restartBtn');
@@ -370,9 +375,20 @@
     resetGame();
     state = 'playing';
     startScreen.classList.add('hidden');
+    instructionsScreen.classList.add('hidden');
     pauseScreen.classList.add('hidden');
     gameOverScreen.classList.add('hidden');
     hud.classList.remove('hidden');
+  }
+
+  function showInstructions() {
+    startScreen.classList.add('hidden');
+    instructionsScreen.classList.remove('hidden');
+  }
+
+  function hideInstructions() {
+    instructionsScreen.classList.add('hidden');
+    startScreen.classList.remove('hidden');
   }
 
   function togglePause() {
@@ -1050,6 +1066,10 @@
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
   startBtn.addEventListener('click', startGame);
+  restartFromMenuBtn.addEventListener('click', startGame);
+  instructionsBtn.addEventListener('click', showInstructions);
+  backFromInstructionsBtn.addEventListener('click', hideInstructions);
+  playFromInstructionsBtn.addEventListener('click', startGame);
   restartBtn.addEventListener('click', startGame);
   restartFromPauseBtn.addEventListener('click', startGame);
   resumeBtn.addEventListener('click', togglePause);

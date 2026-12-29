@@ -282,6 +282,28 @@ kbd {
   display: flex;
   gap: 12px;
   justify-content: center;
+  flex-wrap: wrap;
+}
+
+.menu-actions {
+  margin-top: 8px;
+}
+
+.instructions-list {
+  list-style: none;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #cbd5e1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 22px;
+  padding: 0 4px;
+}
+
+.instructions-list strong {
+  color: var(--cyan);
 }
 
 .final-stats {
