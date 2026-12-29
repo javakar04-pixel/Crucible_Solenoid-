@@ -146,6 +146,14 @@
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
         osc.start(now);
         osc.stop(now + 0.16);
+      } else if (type === 'pinlock') {
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(140, now);
+        osc.frequency.exponentialRampToValueAtTime(65, now + 0.14);
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        osc.start(now);
+        osc.stop(now + 0.14);
       }
     }
   }
@@ -180,6 +188,7 @@
   let shockwaves = [];
   let floatingTexts = [];
   let solenoids = [];
+  let pinLocks = [];
   let envTime = 0;
 
   // Floating forge embers (replacing space stars)
@@ -405,11 +414,53 @@
     }));
   }
 
+  function createPinLocks() {
+    return [
+      { id: 1, solenoidId: 1, x: 310, y: 115, w: 24, h: 135, locked: true, openAnim: 0 },
+      { id: 2, solenoidId: 2, x: 626, y: 115, w: 24, h: 135, locked: true, openAnim: 0 },
+      { id: 3, solenoidId: 3, x: 310, y: 390, w: 24, h: 135, locked: true, openAnim: 0 },
+      { id: 4, solenoidId: 4, x: 626, y: 390, w: 24, h: 135, locked: true, openAnim: 0 }
+    ];
+  }
+
+  function resolveCircleRect(entity, rect) {
+    const closestX = Math.max(rect.x, Math.min(entity.x, rect.x + rect.w));
+    const closestY = Math.max(rect.y, Math.min(entity.y, rect.y + rect.h));
+    const dx = entity.x - closestX;
+    const dy = entity.y - closestY;
+    const distSq = dx * dx + dy * dy;
+    if (distSq >= entity.radius * entity.radius) return;
+
+    const dist = Math.sqrt(distSq);
+    if (dist > 0.0001) {
+      const overlap = entity.radius - dist;
+      entity.x += (dx / dist) * overlap;
+      entity.y += (dy / dist) * overlap;
+    } else {
+      // Entity center is inside rect: push out along shortest axis
+      const leftPen = entity.x - rect.x;
+      const rightPen = (rect.x + rect.w) - entity.x;
+      const topPen = entity.y - rect.y;
+      const botPen = (rect.y + rect.h) - entity.y;
+      const minPen = Math.min(leftPen, rightPen, topPen, botPen);
+      if (minPen === leftPen) entity.x = rect.x - entity.radius;
+      else if (minPen === rightPen) entity.x = rect.x + rect.w + entity.radius;
+      else if (minPen === topPen) entity.y = rect.y - entity.radius;
+      else entity.y = rect.y + rect.h + entity.radius;
+    }
+  }
+
   function activateSolenoid(sol) {
     if (sol.state !== 'ready') return false;
     sol.state = 'active';
     sol.timer = sol.activeDuration;
+    for (const lock of pinLocks) {
+      if (lock.solenoidId === sol.id) {
+        lock.locked = false;
+      }
+    }
     sfx.play('switch');
+    sfx.play('pinlock');
     addShake(5, 0.16);
     spawnParticles(sol.sx, sol.sy, '#38bdf8', 10, 140);
     spawnParticles(sol.x, sol.y, '#38bdf8', 18, 220);
@@ -437,6 +488,7 @@
     shockwaves = [];
     floatingTexts = [];
     solenoids = createSolenoids();
+    pinLocks = createPinLocks();
     updateHUD();
   }
 
@@ -695,6 +747,16 @@
 
     player.x = Math.max(player.radius + 8, Math.min(W - player.radius - 8, player.x + player.vx * dt));
     player.y = Math.max(player.radius + 26, Math.min(H - player.radius - 26, player.y + player.vy * dt));
+
+    // Mechanical Pin Lock collisions (block player path when locked)
+    for (const lock of pinLocks) {
+      const targetAnim = lock.locked ? 0 : 1;
+      lock.openAnim += (targetAnim - lock.openAnim) * Math.min(1, 10 * dt);
+      if (lock.locked) {
+        resolveCircleRect(player, lock);
+      }
+    }
+
     player.angle = Math.atan2(mouse.y - (player.y - player.z), mouse.x - player.x);
 
     const moveSpeed = Math.hypot(player.vx, player.vy);
@@ -813,6 +875,13 @@
         if (sol.timer <= 0) {
           sol.state = 'cooldown';
           sol.timer = sol.cooldownDuration;
+          for (const lock of pinLocks) {
+            if (lock.solenoidId === sol.id) {
+              lock.locked = true;
+              resolveCircleRect(player, lock);
+              sfx.play('pinlock');
+            }
+          }
         }
       } else if (sol.state === 'cooldown') {
         sol.timer -= dt;
@@ -1198,6 +1267,66 @@
     }
   }
 
+  function drawPinLocks() {
+    for (const lock of pinLocks) {
+      ctx.save();
+      // 1. Recessed steel floor channel & pin sockets
+      ctx.fillStyle = '#0b0d12';
+      ctx.strokeStyle = '#2d3342';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(lock.x, lock.y, lock.w, lock.h, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      const pinCount = 4;
+      const stepY = lock.h / (pinCount + 1);
+      for (let i = 1; i <= pinCount; i++) {
+        const py = lock.y + stepY * i;
+        ctx.fillStyle = '#181b24';
+        ctx.beginPath();
+        ctx.arc(lock.x + lock.w / 2, py, 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 2. Mechanical locking bar & steel pins (retract when openAnim -> 1)
+      const scale = Math.max(0.15, 1 - lock.openAnim * 0.85);
+      if (lock.openAnim < 0.92) {
+        ctx.globalAlpha = 1 - lock.openAnim * 0.75;
+        const barW = lock.w * scale;
+        const barX = lock.x + (lock.w - barW) / 2;
+
+        // Steel barrier beam
+        ctx.fillStyle = '#334155';
+        ctx.strokeStyle = lock.locked ? '#f59e0b' : '#38bdf8';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(barX, lock.y + 4, barW, lock.h - 8, 3);
+        ctx.fill();
+        ctx.stroke();
+
+        // Heavy cylindrical locking pins
+        for (let i = 1; i <= pinCount; i++) {
+          const py = lock.y + stepY * i;
+          const pinR = 6.5 * scale;
+          ctx.fillStyle = '#94a3b8';
+          ctx.beginPath();
+          ctx.arc(lock.x + lock.w / 2, py, pinR, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Lock status LED on pin cap
+          ctx.fillStyle = lock.locked ? '#ef4444' : '#38bdf8';
+          ctx.beginPath();
+          ctx.arc(lock.x + lock.w / 2, py, Math.max(1.5, pinR * 0.4), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      ctx.restore();
+    }
+  }
+
   function draw() {
     ctx.save();
 
@@ -1215,6 +1344,7 @@
     }
 
     drawSolenoids();
+    drawPinLocks();
 
     // Shockwaves
     for (const sw of shockwaves) {
