@@ -137,6 +137,15 @@
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
         osc.start(now);
         osc.stop(now + 0.08);
+      } else if (type === 'switch') {
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(280, now);
+        osc.frequency.setValueAtTime(560, now + 0.05);
+        osc.frequency.exponentialRampToValueAtTime(840, now + 0.16);
+        gain.gain.setValueAtTime(0.11, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        osc.start(now);
+        osc.stop(now + 0.16);
       }
     }
   }
@@ -170,6 +179,7 @@
   let particles = [];
   let shockwaves = [];
   let floatingTexts = [];
+  let solenoids = [];
   let envTime = 0;
 
   // Floating forge embers (replacing space stars)
@@ -373,6 +383,40 @@
     };
   }
 
+  function createSolenoids() {
+    const configs = [
+      { x: 220, y: 185, sx: 145, sy: 185 },
+      { x: 740, y: 185, sx: 815, sy: 185 },
+      { x: 220, y: 455, sx: 145, sy: 455 },
+      { x: 740, y: 455, sx: 815, sy: 455 }
+    ];
+    return configs.map((c, idx) => ({
+      id: idx + 1,
+      x: c.x,
+      y: c.y,
+      sx: c.sx,
+      sy: c.sy,
+      radius: 26,
+      fieldRadius: 195,
+      state: 'ready', // 'ready' | 'active' | 'cooldown'
+      timer: 0,
+      activeDuration: 6.5,
+      cooldownDuration: 5.0
+    }));
+  }
+
+  function activateSolenoid(sol) {
+    if (sol.state !== 'ready') return false;
+    sol.state = 'active';
+    sol.timer = sol.activeDuration;
+    sfx.play('switch');
+    addShake(5, 0.16);
+    spawnParticles(sol.sx, sol.sy, '#38bdf8', 10, 140);
+    spawnParticles(sol.x, sol.y, '#38bdf8', 18, 220);
+    addFloatingText(sol.x, sol.y - 34, `SOLENOID #${sol.id} ONLINE!`, '#38bdf8');
+    return true;
+  }
+
   function resetGame() {
     score = 0;
     multiplier = 1;
@@ -392,6 +436,7 @@
     particles = [];
     shockwaves = [];
     floatingTexts = [];
+    solenoids = createSolenoids();
     updateHUD();
   }
 
@@ -756,6 +801,29 @@
       }
     }
 
+    // Magnetic Solenoid Machines & Interactive Switches
+    for (const sol of solenoids) {
+      if (sol.state === 'ready') {
+        const dSwitch = Math.hypot(player.x - sol.sx, player.y - sol.sy);
+        if (player.grounded && dSwitch < 25) {
+          activateSolenoid(sol);
+        }
+      } else if (sol.state === 'active') {
+        sol.timer -= dt;
+        if (sol.timer <= 0) {
+          sol.state = 'cooldown';
+          sol.timer = sol.cooldownDuration;
+        }
+      } else if (sol.state === 'cooldown') {
+        sol.timer -= dt;
+        if (sol.timer <= 0) {
+          sol.state = 'ready';
+          sol.timer = 0;
+          addFloatingText(sol.sx, sol.sy - 18, 'SWITCH ARMED', '#fbbf24');
+        }
+      }
+    }
+
     // Update enemies
     for (let i = enemies.length - 1; i >= 0; i--) {
       const e = enemies[i];
@@ -774,8 +842,35 @@
         e.vy += (targetVy - e.vy) * 5 * dt;
       }
 
+      // Active Magnetic Solenoid Machine pull & arc damage
+      let inSolenoidField = false;
+      for (const sol of solenoids) {
+        if (sol.state !== 'active') continue;
+        const sdx = sol.x - e.x;
+        const sdy = sol.y - e.y;
+        const sdist = Math.hypot(sdx, sdy) || 1;
+        if (sdist < sol.fieldRadius) {
+          inSolenoidField = true;
+          const pullStrength = (1 - sdist / sol.fieldRadius) * 620 + 240;
+          e.vx += (sdx / sdist) * pullStrength * dt;
+          e.vy += (sdy / sdist) * pullStrength * dt;
+          e.vx *= Math.pow(0.25, dt);
+          e.vy *= Math.pow(0.25, dt);
+          e.hp -= 28 * dt;
+        }
+      }
+
       e.x += e.vx * dt;
       e.y += e.vy * dt;
+
+      if (e.hp <= 0) {
+        if (inSolenoidField) {
+          score += 50 * multiplier;
+          addFloatingText(e.x, e.y - 24, 'MAGNETIC CRUSH!', '#38bdf8');
+        }
+        destroyEnemy(i);
+        continue;
+      }
 
       // Bullet collisions
       let killed = false;
@@ -958,6 +1053,151 @@
     ctx.fillRect(0, 0, W, H);
   }
 
+  function drawSolenoids() {
+    for (const sol of solenoids) {
+      const isActive = sol.state === 'active';
+      const isReady = sol.state === 'ready';
+
+      // 1. Power Conduit connecting Switch -> Solenoid Machine
+      ctx.save();
+      ctx.strokeStyle = isActive ? '#38bdf8' : (isReady ? '#78350f' : '#27272a');
+      ctx.lineWidth = isActive ? 5 : 4;
+      if (isActive) {
+        ctx.shadowColor = '#38bdf8';
+        ctx.shadowBlur = 10;
+      }
+      ctx.beginPath();
+      ctx.moveTo(sol.sx, sol.sy);
+      ctx.lineTo(sol.x, sol.y);
+      ctx.stroke();
+      ctx.restore();
+
+      // 2. Magnetic Field Radius & Lightning Arcs when active
+      if (isActive) {
+        const pulse = 0.85 + Math.sin(envTime * 10 + sol.id) * 0.15;
+        const grad = ctx.createRadialGradient(sol.x, sol.y, 12, sol.x, sol.y, sol.fieldRadius);
+        grad.addColorStop(0, 'rgba(56, 189, 248, 0.24)');
+        grad.addColorStop(0.7, 'rgba(56, 189, 248, 0.08)');
+        grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(sol.x, sol.y, sol.fieldRadius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = `rgba(56, 189, 248, ${0.42 * pulse})`;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([10, 8]);
+        ctx.beginPath();
+        ctx.arc(sol.x, sol.y, sol.fieldRadius * pulse, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Electric arcs zapping enemies inside field
+        ctx.strokeStyle = '#7dd3fc';
+        ctx.lineWidth = 2;
+        for (const e of enemies) {
+          if (Math.hypot(e.x - sol.x, e.y - sol.y) < sol.fieldRadius) {
+            ctx.beginPath();
+            ctx.moveTo(sol.x, sol.y);
+            const mx = (sol.x + e.x) / 2 + (Math.random() - 0.5) * 24;
+            const my = (sol.y + e.y) / 2 + (Math.random() - 0.5) * 24;
+            ctx.lineTo(mx, my);
+            ctx.lineTo(e.x, e.y);
+            ctx.stroke();
+          }
+        }
+      }
+
+      // 3. Magnetic Solenoid Machine Housing & Copper Coils
+      ctx.save();
+      ctx.translate(sol.x, sol.y);
+
+      // Heavy steel octagonal base
+      ctx.fillStyle = '#1e222c';
+      ctx.strokeStyle = isActive ? '#38bdf8' : '#475569';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, sol.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Copper solenoid windings
+      ctx.strokeStyle = isActive ? '#f59e0b' : '#92400e';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(0, 0, sol.radius - 7, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Inner electromagnetic core
+      ctx.fillStyle = isActive ? '#38bdf8' : (isReady ? '#f59e0b' : '#334155');
+      if (isActive) {
+        ctx.shadowColor = '#38bdf8';
+        ctx.shadowBlur = 16;
+      }
+      ctx.beginPath();
+      ctx.arc(0, 0, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // Active duration arc
+      if (isActive) {
+        const frac = sol.timer / sol.activeDuration;
+        ctx.strokeStyle = '#e0f2fe';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, sol.radius + 4, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 4. Interactive Switch Pad & Lever
+      ctx.save();
+      ctx.translate(sol.sx, sol.sy);
+
+      // Switch base plate
+      ctx.fillStyle = '#181b22';
+      ctx.strokeStyle = isReady ? '#22c55e' : (isActive ? '#38bdf8' : '#52525b');
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-14, -14, 28, 28, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Cooldown progress ring
+      if (sol.state === 'cooldown') {
+        const frac = 1 - sol.timer / sol.cooldownDuration;
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 10, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+        ctx.stroke();
+      }
+
+      // Lever handle (tilts left when ready, right when active)
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, 4);
+      ctx.lineTo(isActive ? 7 : -7, -8);
+      ctx.stroke();
+
+      ctx.fillStyle = isReady ? '#22c55e' : (isActive ? '#38bdf8' : '#71717a');
+      ctx.beginPath();
+      ctx.arc(isActive ? 7 : -7, -8, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Interaction prompt when player is near an armed switch
+      if (isReady && Math.hypot(player.x - sol.sx, player.y - sol.sy) < 62) {
+        ctx.font = '700 10px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#4ade80';
+        ctx.fillText('STEP / [E]', 0, -20);
+      }
+
+      ctx.restore();
+    }
+  }
+
   function draw() {
     ctx.save();
 
@@ -973,6 +1213,8 @@
       ctx.restore();
       return;
     }
+
+    drawSolenoids();
 
     // Shockwaves
     for (const sw of shockwaves) {
@@ -1162,7 +1404,19 @@
       sfx.muted = !sfx.muted;
       muteBtn.textContent = sfx.muted ? '🔇' : '🔊';
     } else if ((e.code === 'KeyE' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') && state === 'playing') {
-      triggerSolenoidPulse();
+      if (e.code === 'KeyE') {
+        // Activate nearest armed solenoid switch if within reach; otherwise trigger personal Solenoid Pulse
+        let activated = false;
+        for (const sol of solenoids) {
+          if (sol.state === 'ready' && Math.hypot(player.x - sol.sx, player.y - sol.sy) < 56) {
+            activated = activateSolenoid(sol);
+            break;
+          }
+        }
+        if (!activated) triggerSolenoidPulse();
+      } else {
+        triggerSolenoidPulse();
+      }
     }
   });
 
