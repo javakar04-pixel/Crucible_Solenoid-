@@ -149,6 +149,36 @@
       </div>
     </div>
 
+    <!-- Final Victory Screen -->
+    <div id="victoryScreen" class="overlay hidden">
+      <div class="panel greeting-panel">
+        <div class="greeting-badge">🏆 ALL SECTORS MASTERED 🏆</div>
+        <h1>FOUNDRY <span>VICTORY!</span></h1>
+        <p class="subtitle">
+          Congratulations, Operator! You conquered the Training Hall, Horizontal Split-Lane, and Vertical Split-Lane Foundry!
+        </p>
+        <div class="final-stats">
+          <div>
+            <span class="label">FINAL SCORE</span>
+            <span id="victoryScore" class="value">0</span>
+          </div>
+          <div>
+            <span class="label">LIVES LEFT</span>
+            <span id="victoryLives" class="value accent">3</span>
+          </div>
+          <div>
+            <span class="label">WORLD RECORD</span>
+            <span id="victoryBest" class="value gold">0</span>
+          </div>
+        </div>
+        <p id="victoryRecordBadge" class="record-badge hidden">★ NEW WORLD RECORD ★</p>
+        <div class="btn-row">
+          <button id="playAgainVictoryBtn" class="primary-btn">PLAY AGAIN</button>
+          <button id="menuFromVictoryBtn" class="secondary-btn">MAIN MENU</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Game Over Screen -->
     <div id="gameOverScreen" class="overlay hidden">
       <div class="panel">

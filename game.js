@@ -11,6 +11,7 @@
   const startScreen = document.getElementById('startScreen');
   const instructionsScreen = document.getElementById('instructionsScreen');
   const levelCompleteScreen = document.getElementById('levelCompleteScreen');
+  const victoryScreen = document.getElementById('victoryScreen');
   const pauseScreen = document.getElementById('pauseScreen');
   const gameOverScreen = document.getElementById('gameOverScreen');
 
@@ -46,6 +47,12 @@
   const lcScore = document.getElementById('lcScore');
   const lcRhythm = document.getElementById('lcRhythm');
   const lcHp = document.getElementById('lcHp');
+  const victoryScoreEl = document.getElementById('victoryScore');
+  const victoryLivesEl = document.getElementById('victoryLives');
+  const victoryBestEl = document.getElementById('victoryBest');
+  const victoryRecordBadge = document.getElementById('victoryRecordBadge');
+  const playAgainVictoryBtn = document.getElementById('playAgainVictoryBtn');
+  const menuFromVictoryBtn = document.getElementById('menuFromVictoryBtn');
   const resumeBtn = document.getElementById('resumeBtn');
   const restartFromPauseBtn = document.getElementById('restartFromPauseBtn');
   const restartBtn = document.getElementById('restartBtn');
@@ -239,6 +246,7 @@
   let multiplier = 1;
   let multTimer = 0;
   let wave = 1;
+  const FINAL_LEVEL = 3;
   let waveSpawned = 0;
   let waveTarget = 8;
   let waveDefeated = 0;
@@ -884,20 +892,59 @@
     startScreen.classList.add('hidden');
     instructionsScreen.classList.add('hidden');
     levelCompleteScreen.classList.add('hidden');
+    victoryScreen.classList.add('hidden');
     pauseScreen.classList.add('hidden');
     gameOverScreen.classList.add('hidden');
     hud.classList.remove('hidden');
   }
 
+  function showVictoryScreen() {
+    state = 'victory';
+    hud.classList.add('hidden');
+    bullets = [];
+    orbs = [];
+    sfx.play('levelComplete');
+
+    const isNewRecord = score > highScore;
+    if (isNewRecord) {
+      highScore = score;
+      localStorage.setItem(STORAGE_KEY, String(highScore));
+      highScoreVal.textContent = highScore.toLocaleString();
+    }
+
+    for (const [fx, fy, col] of [
+      [W * 0.2, H * 0.3, '#fbbf24'],
+      [W * 0.8, H * 0.3, '#38bdf8'],
+      [W * 0.5, H * 0.25, '#4ade80'],
+      [W * 0.35, H * 0.65, '#f43f5e'],
+      [W * 0.65, H * 0.65, '#fbbf24']
+    ]) {
+      spawnParticles(fx, fy, col, 30, 260);
+    }
+
+    victoryScoreEl.textContent = score.toLocaleString();
+    victoryLivesEl.textContent = String(lives);
+    victoryBestEl.textContent = highScore.toLocaleString();
+    victoryRecordBadge.classList.toggle('hidden', !isNewRecord);
+    victoryScreen.classList.remove('hidden');
+  }
+
   function completeLevel() {
+    if (wave >= FINAL_LEVEL) {
+      showVictoryScreen();
+      return;
+    }
+
     state = 'levelComplete';
-    const nextLevel = wave + 1;
+    const nextLevel = Math.min(FINAL_LEVEL, wave + 1);
     if (nextLevel > unlockedLevel) {
       unlockedLevel = nextLevel;
       localStorage.setItem(UNLOCKED_KEY, String(unlockedLevel));
       refreshUnlockUI();
     }
 
+    bullets = [];
+    orbs = [];
     sfx.play('levelComplete');
     // Celebration firework bursts & shockwave
     for (const [fx, fy, col] of [
@@ -936,9 +983,18 @@
     waveTarget = 8 + wave * 4;
     waveDefeated = 0;
     spawnTimer = 1.2;
+    player.x = W / 2;
+    player.y = H / 2;
+    player.vx = 0;
+    player.vy = 0;
+    player.z = 0;
+    player.vz = 0;
+    player.grounded = true;
     player.hp = Math.min(player.maxHp, player.hp + 20);
     bullets = [];
     orbs = [];
+    solenoids = createSolenoids();
+    pinLocks = createPinLocks();
     setupLevelLayout(wave);
     pickDualTargets();
     state = 'playing';
@@ -948,7 +1004,7 @@
       wave === 2
         ? 'SECTOR 02: HORIZONTAL SPLIT-LANE FOUNDRY!'
         : wave === 3
-        ? 'SECTOR 03: VERTICAL SPLIT-LANE FOUNDRY!'
+        ? 'FINAL LEVEL 03: VERTICAL SPLIT-LANE FOUNDRY!'
         : `WELCOME TO LEVEL ${wave}!`;
     addFloatingText(player.x, player.y - 30, greeting, '#fbbf24');
     updateHUD();
@@ -957,6 +1013,7 @@
   function returnToMainMenu() {
     state = 'start';
     levelCompleteScreen.classList.add('hidden');
+    victoryScreen.classList.add('hidden');
     hud.classList.add('hidden');
     startScreen.classList.remove('hidden');
     refreshUnlockUI();
@@ -2601,8 +2658,8 @@
     }
     if (state === 'playing') {
       update(dt);
-    } else if (state === 'levelComplete') {
-      // Animate celebration particles & shockwaves during greeting overlay
+    } else if (state === 'levelComplete' || state === 'victory') {
+      // Animate celebration particles & shockwaves during greeting/victory overlay
       for (let i = particles.length - 1; i >= 0; i--) {
         const p = particles[i];
         p.life -= dt;
@@ -2682,6 +2739,8 @@
   playFromInstructionsBtn.addEventListener('click', () => startGame(1));
   nextLevelBtn.addEventListener('click', proceedToNextLevel);
   menuFromLevelBtn.addEventListener('click', returnToMainMenu);
+  playAgainVictoryBtn.addEventListener('click', () => startGame(1));
+  menuFromVictoryBtn.addEventListener('click', returnToMainMenu);
   restartBtn.addEventListener('click', () => startGame(1));
   restartFromPauseBtn.addEventListener('click', () => startGame(1));
   resumeBtn.addEventListener('click', togglePause);
