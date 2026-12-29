@@ -254,6 +254,7 @@
   let pinLocks = [];
   let mirrors = [];
   let slagHazards = [];
+  let splitDividers = [];
   let slagBurnTimer = 0;
   let envTime = 0;
 
@@ -507,13 +508,72 @@
     ];
   }
 
-  function createSlagHazards() {
+  function createSlagHazards(level = 1) {
+    if (level === 1) {
+      return [
+        { x: 480, y: 225, radius: 34, phase: 0 },
+        { x: 480, y: 415, radius: 34, phase: 1.6 },
+        { x: 245, y: 320, radius: 36, phase: 3.1 },
+        { x: 715, y: 320, radius: 36, phase: 4.7 }
+      ];
+    }
+    if (level === 2) {
+      // Level 2: Horizontal Split-Lane Foundry slag hazards
+      return [
+        { x: 480, y: 235, radius: 34, phase: 0 },
+        { x: 480, y: 405, radius: 34, phase: 1.6 },
+        { x: 220, y: 110, radius: 30, phase: 2.3 },
+        { x: 740, y: 110, radius: 30, phase: 3.4 },
+        { x: 220, y: 530, radius: 30, phase: 4.2 },
+        { x: 740, y: 530, radius: 30, phase: 5.1 }
+      ];
+    }
+    // Level 3+: Vertical Split-Lane Foundry slag hazards guarding left/right lanes & crossover gaps
     return [
-      { x: 480, y: 225, radius: 34, phase: 0 },
-      { x: 480, y: 415, radius: 34, phase: 1.6 },
-      { x: 245, y: 320, radius: 36, phase: 3.1 },
-      { x: 715, y: 320, radius: 36, phase: 4.7 }
+      { x: 380, y: 155, radius: 28, phase: 0.4 },
+      { x: 580, y: 155, radius: 28, phase: 1.2 },
+      { x: 380, y: 485, radius: 28, phase: 2.1 },
+      { x: 580, y: 485, radius: 28, phase: 2.9 },
+      { x: 185, y: 320, radius: 34, phase: 3.7 },
+      { x: 775, y: 320, radius: 34, phase: 4.5 },
+      { x: 280, y: 95, radius: 28, phase: 5.2 },
+      { x: 680, y: 545, radius: 28, phase: 5.9 }
     ];
+  }
+
+  function createSplitDividers(level = 1) {
+    if (level < 2) return [];
+    if (level === 2) {
+      // Level 2: Horizontal Split-Lane Foundry (Upper & Lower Lanes)
+      return [
+        { x: 85, y: 304, w: 245, h: 32, orientation: 'h' },
+        { x: 630, y: 304, w: 245, h: 32, orientation: 'h' }
+      ];
+    }
+    if (level === 3) {
+      // Level 3: Vertical Split-Lane Foundry (Left & Right Lanes with narrow mirror-guarded gaps)
+      return [
+        { x: 466, y: 34, w: 28, h: 78, orientation: 'v' },
+        { x: 466, y: 202, w: 28, h: 72, orientation: 'v' },
+        { x: 466, y: 366, w: 28, h: 72, orientation: 'v' },
+        { x: 466, y: 528, w: 28, h: 78, orientation: 'v' }
+      ];
+    }
+    // Level 4+: Combined Cross-Split Foundry
+    return [
+      { x: 85, y: 304, w: 245, h: 32, orientation: 'h' },
+      { x: 630, y: 304, w: 245, h: 32, orientation: 'h' },
+      { x: 466, y: 34, w: 28, h: 78, orientation: 'v' },
+      { x: 466, y: 528, w: 28, h: 78, orientation: 'v' }
+    ];
+  }
+
+  function setupLevelLayout(level) {
+    slagHazards = createSlagHazards(level);
+    splitDividers = createSplitDividers(level);
+    for (const div of splitDividers) {
+      resolveCircleRect(player, div);
+    }
   }
 
   function createMirrors() {
@@ -666,7 +726,7 @@
     solenoids = createSolenoids();
     pinLocks = createPinLocks();
     mirrors = createMirrors();
-    slagHazards = createSlagHazards();
+    setupLevelLayout(wave);
     slagBurnTimer = 0;
     targetSwitchId = 1;
     updateHUD();
@@ -733,10 +793,17 @@
     player.hp = Math.min(player.maxHp, player.hp + 20);
     bullets = [];
     orbs = [];
+    setupLevelLayout(wave);
     state = 'playing';
     levelCompleteScreen.classList.add('hidden');
     sfx.play('wave');
-    addFloatingText(player.x, player.y - 30, `WELCOME TO LEVEL ${wave}!`, '#fbbf24');
+    const greeting =
+      wave === 2
+        ? 'SECTOR 02: HORIZONTAL SPLIT-LANE FOUNDRY!'
+        : wave === 3
+        ? 'SECTOR 03: VERTICAL SPLIT-LANE FOUNDRY!'
+        : `WELCOME TO LEVEL ${wave}!`;
+    addFloatingText(player.x, player.y - 30, greeting, '#fbbf24');
     updateHUD();
   }
 
@@ -1029,6 +1096,11 @@
       }
     }
 
+    // Split-Lane Foundry Divider collisions (Level 2+)
+    for (const div of splitDividers) {
+      resolveCircleRect(player, div);
+    }
+
     // Mechanical Pin Lock collisions (block player path when locked)
     for (const lock of pinLocks) {
       const targetAnim = lock.locked ? 0 : 1;
@@ -1183,6 +1255,18 @@
           break;
         }
       }
+
+      // Split-Lane Divider blocks bullets (encourages mirror ricochets & lane positioning)
+      let hitDivider = false;
+      for (const div of splitDividers) {
+        if (b.x >= div.x && b.x <= div.x + div.w && b.y >= div.y && b.y <= div.y + div.h) {
+          spawnParticles(b.x, b.y, '#fb923c', 4, 90);
+          bullets.splice(i, 1);
+          hitDivider = true;
+          break;
+        }
+      }
+      if (hitDivider) continue;
 
       if (b.x < -20 || b.x > W + 20 || b.y < -20 || b.y > H + 20) {
         bullets.splice(i, 1);
@@ -1619,6 +1703,47 @@
     }
   }
 
+  function drawSplitDividers() {
+    for (const div of splitDividers) {
+      ctx.save();
+      // Heavy steel bulkhead
+      ctx.fillStyle = '#181b22';
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(div.x, div.y, div.w, div.h, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing molten core channel down the divider's spine
+      const glow = 0.7 + 0.3 * Math.sin(envTime * 4);
+      if (div.orientation === 'v') {
+        ctx.fillStyle = `rgba(234, 88, 12, ${glow})`;
+        ctx.fillRect(div.x + div.w / 2 - 4, div.y + 8, 8, div.h - 16);
+
+        ctx.fillStyle = `rgba(251, 191, 36, ${0.75 * glow})`;
+        ctx.fillRect(div.x + div.w / 2 - 1.5, div.y + 12, 3, div.h - 24);
+
+        ctx.fillStyle = '#272c38';
+        for (let by = div.y + 20; by < div.y + div.h - 16; by += 30) {
+          ctx.fillRect(div.x + 3, by, div.w - 6, 8);
+        }
+      } else {
+        ctx.fillStyle = `rgba(234, 88, 12, ${glow})`;
+        ctx.fillRect(div.x + 8, div.y + div.h / 2 - 4, div.w - 16, 8);
+
+        ctx.fillStyle = `rgba(251, 191, 36, ${0.75 * glow})`;
+        ctx.fillRect(div.x + 12, div.y + div.h / 2 - 1.5, div.w - 24, 3);
+
+        ctx.fillStyle = '#272c38';
+        for (let bx = div.x + 28; bx < div.x + div.w - 20; bx += 44) {
+          ctx.fillRect(bx, div.y + 3, 10, div.h - 6);
+        }
+      }
+      ctx.restore();
+    }
+  }
+
   function drawSlagHazards() {
     for (const slag of slagHazards) {
       const heat = 0.65 + 0.35 * Math.sin(envTime * 3.2 + slag.phase);
@@ -1784,9 +1909,12 @@
 
     if (wave === 1) {
       drawTrainingHallMarkings();
+    } else {
+      drawSectorMarkings();
     }
 
     drawSlagHazards();
+    drawSplitDividers();
     drawSolenoids();
     drawPinLocks();
     drawMirrors();
@@ -1959,6 +2087,21 @@
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(245, 158, 11, 0.28)';
     ctx.fillText('SECTOR 01 // FOUNDRY TRAINING HALL', W / 2, H / 2 + 132);
+    ctx.restore();
+  }
+
+  function drawSectorMarkings() {
+    ctx.save();
+    ctx.font = '800 13px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(244, 63, 94, 0.32)';
+    const name =
+      wave === 2
+        ? 'SECTOR 02 // HORIZONTAL SPLIT-LANE FOUNDRY'
+        : wave === 3
+        ? 'SECTOR 03 // VERTICAL SPLIT-LANE FOUNDRY'
+        : `SECTOR 0${wave} // CROSS-SPLIT FOUNDRY`;
+    ctx.fillText(name, W / 2, H / 2 + 132);
     ctx.restore();
   }
 
