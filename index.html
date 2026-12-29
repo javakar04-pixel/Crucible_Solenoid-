@@ -22,8 +22,12 @@
           <span id="multVal" class="value accent">x1</span>
         </div>
         <div class="stat-box">
-          <span class="label">WAVE</span>
+          <span class="label">LEVEL</span>
           <span id="waveVal" class="value">1</span>
+        </div>
+        <div class="stat-box">
+          <span class="label">LIVES</span>
+          <span id="livesVal" class="value lives">❤️❤️❤️</span>
         </div>
         <div class="stat-box">
           <span class="label">RHYTHM <span id="beatDot" class="beat-dot"></span></span>
@@ -39,7 +43,13 @@
           </div>
         </div>
         <div class="bar-group">
-          <span class="label">SOLENOID PULSE [E / R-CLICK]</span>
+          <span class="label">LEVEL PROGRESS <span id="levelProgressText">0/5</span></span>
+          <div class="bar-track">
+            <div id="levelProgressBar" class="bar-fill progress"></div>
+          </div>
+        </div>
+        <div class="bar-group">
+          <span class="label">SOLENOID PULSE [R-CLICK]</span>
           <div class="bar-track">
             <div id="pulseBar" class="bar-fill pulse"></div>
           </div>

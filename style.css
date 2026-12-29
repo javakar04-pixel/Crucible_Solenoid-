@@ -79,9 +79,9 @@ canvas {
 .hud-center {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 14px;
   flex: 1;
-  max-width: 400px;
+  max-width: 440px;
 }
 
 .stat-box {
@@ -109,6 +109,12 @@ canvas {
 
 .value.gold {
   color: var(--gold);
+}
+
+.value.lives {
+  font-size: 15px;
+  letter-spacing: 2px;
+  line-height: 1.4;
 }
 
 .beat-dot {
@@ -155,6 +161,10 @@ canvas {
 
 .bar-fill.pulse {
   background: linear-gradient(90deg, #6366f1, #38bdf8);
+}
+
+.bar-fill.progress {
+  background: linear-gradient(90deg, #f59e0b, #4ade80);
 }
 
 .icon-btn {

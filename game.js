@@ -17,10 +17,13 @@
   const scoreVal = document.getElementById('scoreVal');
   const multVal = document.getElementById('multVal');
   const waveVal = document.getElementById('waveVal');
+  const livesVal = document.getElementById('livesVal');
   const rhythmVal = document.getElementById('rhythmVal');
   const beatDot = document.getElementById('beatDot');
   const highScoreVal = document.getElementById('highScoreVal');
   const hpBar = document.getElementById('hpBar');
+  const levelProgressBar = document.getElementById('levelProgressBar');
+  const levelProgressText = document.getElementById('levelProgressText');
   const pulseBar = document.getElementById('pulseBar');
 
   const finalScoreEl = document.getElementById('finalScore');
@@ -238,6 +241,9 @@
   let wave = 1;
   let waveSpawned = 0;
   let waveTarget = 8;
+  let waveDefeated = 0;
+  let lives = 3;
+  const MAX_LIVES = 3;
   let spawnTimer = 0;
   let shakeTime = 0;
   let shakeMag = 0;
@@ -837,6 +843,8 @@
     wave = Math.max(1, startLevel);
     waveSpawned = 0;
     waveTarget = wave === 1 ? 5 : 8 + wave * 4;
+    waveDefeated = 0;
+    lives = MAX_LIVES;
     spawnTimer = wave === 1 ? 2.0 : 1.0;
     shakeTime = 0;
     shakeMag = 0;
@@ -926,6 +934,7 @@
     wave++;
     waveSpawned = 0;
     waveTarget = 8 + wave * 4;
+    waveDefeated = 0;
     spawnTimer = 1.2;
     player.hp = Math.min(player.maxHp, player.hp + 20);
     bullets = [];
@@ -1113,6 +1122,7 @@
   function destroyEnemy(index) {
     const e = enemies[index];
     enemies.splice(index, 1);
+    waveDefeated++;
     sfx.play('explode');
     spawnParticles(e.x, e.y, e.color, e.type === 'heavy' ? 22 : 12, 210);
     addShake(e.type === 'heavy' ? 6 : 3, 0.12);
@@ -1136,13 +1146,45 @@
     }
   }
 
+  function applyPlayerDamage(amount) {
+    player.hp -= amount;
+    if (player.hp <= 0) {
+      if (lives > 1) {
+        lives--;
+        player.hp = player.maxHp;
+        player.invuln = 1.8;
+        addShake(10, 0.3);
+        shockwaves.push({
+          x: player.x,
+          y: player.y,
+          radius: player.radius,
+          maxRadius: 190,
+          life: 0.4,
+          maxLife: 0.4
+        });
+        addFloatingText(player.x, player.y - 30, `CORE RESTORED! ${lives} LIVES LEFT`, '#4ade80');
+        return false;
+      }
+      lives = 0;
+      player.hp = 0;
+      updateHUD();
+      endGame();
+      return true;
+    }
+    return false;
+  }
+
   function updateHUD() {
     scoreVal.textContent = score.toLocaleString();
     multVal.textContent = `x${multiplier}`;
     waveVal.textContent = String(wave);
+    livesVal.textContent = '❤️'.repeat(lives) + '🖤'.repeat(Math.max(0, MAX_LIVES - lives));
     rhythmVal.textContent = rhythmStreak > 0 ? `🔥 ${rhythmStreak}` : '0';
     beatDot.classList.toggle('on-beat', isOnBeat());
     hpBar.style.width = `${Math.max(0, (player.hp / player.maxHp) * 100)}%`;
+    const progPct = Math.min(100, (waveDefeated / Math.max(1, waveTarget)) * 100);
+    levelProgressBar.style.width = `${progPct}%`;
+    levelProgressText.textContent = `${Math.min(waveDefeated, waveTarget)}/${waveTarget}`;
     const pulseReady = 1 - player.pulseCooldown / player.pulseMaxCooldown;
     pulseBar.style.width = `${Math.min(100, Math.max(0, pulseReady * 100))}%`;
   }
@@ -1222,16 +1264,10 @@
       player.vy *= Math.pow(0.18, dt);
       if (slagBurnTimer <= 0) {
         slagBurnTimer = 0.6;
-        player.hp -= wave === 1 ? 6 : 12;
         sfx.play('hit');
         spawnParticles(player.x, player.y + 8, '#fb923c', 6, 110);
         addFloatingText(player.x, player.y - 22, 'SLAG HEAT! JUMP [SPACE]', '#fb923c');
-        if (player.hp <= 0) {
-          player.hp = 0;
-          updateHUD();
-          endGame();
-          return;
-        }
+        if (applyPlayerDamage(wave === 1 ? 6 : 12)) return;
       }
     }
 
@@ -1247,7 +1283,6 @@
       const hdy = player.y - hz.y;
       const hdist = Math.hypot(hdx, hdy) || 1;
       if (player.invuln <= 0 && player.z < 18 && hdist < player.radius + hz.radius - 2) {
-        player.hp -= wave === 1 ? 15 : 24;
         player.invuln = 0.85;
         player.vx = (hdx / hdist) * 320;
         player.vy = (hdy / hdist) * 320;
@@ -1255,12 +1290,7 @@
         addShake(9, 0.25);
         spawnParticles(player.x, player.y, '#ef4444', 14, 210);
         addFloatingText(player.x, player.y - 24, 'SAW HIT! JUMP [SPACE]', '#f43f5e');
-        if (player.hp <= 0) {
-          player.hp = 0;
-          updateHUD();
-          endGame();
-          return;
-        }
+        if (applyPlayerDamage(wave === 1 ? 15 : 24)) return;
       }
     }
 
@@ -1657,7 +1687,6 @@
 
       // Player collision (can jump over ground enemies when airborne)
       if (player.invuln <= 0 && player.z < 18 && dist < e.radius + player.radius) {
-        player.hp -= wave === 1 ? 10 : 20;
         player.invuln = 0.85;
         sfx.play('damage');
         addShake(9, 0.25);
@@ -1667,12 +1696,7 @@
         e.vy = -(dy / dist) * 260;
         e.stun = 0.35;
 
-        if (player.hp <= 0) {
-          player.hp = 0;
-          updateHUD();
-          endGame();
-          return;
-        }
+        if (applyPlayerDamage(wave === 1 ? 10 : 20)) return;
       }
     }
 
