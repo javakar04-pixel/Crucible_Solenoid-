@@ -1,8 +1,10 @@
 :root {
-  --bg: #070b14;
-  --panel-bg: rgba(11, 18, 32, 0.88);
-  --border: rgba(56, 189, 248, 0.28);
+  --bg: #0e1015;
+  --panel-bg: rgba(18, 20, 26, 0.92);
+  --border: rgba(245, 158, 11, 0.32);
   --cyan: #38bdf8;
+  --amber: #f59e0b;
+  --molten: #ea580c;
   --magenta: #f43f5e;
   --gold: #fbbf24;
   --text: #e2e8f0;
@@ -17,7 +19,7 @@
 }
 
 body {
-  background: radial-gradient(circle at center, #0f172a 0%, #050810 100%);
+  background: radial-gradient(circle at center, #1c1412 0%, #090a0d 100%);
   color: var(--text);
   font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
   min-height: 100vh;
@@ -31,10 +33,13 @@ body {
   position: relative;
   width: min(960px, 98vw);
   aspect-ratio: 3 / 2;
-  border-radius: 14px;
+  border-radius: 12px;
   overflow: hidden;
-  border: 1px solid var(--border);
-  box-shadow: 0 0 50px rgba(56, 189, 248, 0.14), 0 24px 60px rgba(0, 0, 0, 0.75);
+  border: 2px solid rgba(245, 158, 11, 0.35);
+  box-shadow:
+    0 0 60px rgba(234, 88, 12, 0.18),
+    0 0 24px rgba(56, 189, 248, 0.08),
+    0 24px 60px rgba(0, 0, 0, 0.85);
   background: var(--bg);
 }
 

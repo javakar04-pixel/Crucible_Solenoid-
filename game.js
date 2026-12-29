@@ -149,13 +149,182 @@
   let particles = [];
   let shockwaves = [];
   let floatingTexts = [];
-  const stars = Array.from({ length: 70 }, () => ({
+  let envTime = 0;
+
+  // Floating forge embers (replacing space stars)
+  const embers = Array.from({ length: 65 }, () => ({
     x: Math.random() * W,
     y: Math.random() * H,
-    r: Math.random() * 1.6 + 0.4,
-    alpha: Math.random() * 0.5 + 0.2,
-    speed: Math.random() * 12 + 4
+    r: Math.random() * 2.1 + 0.6,
+    alpha: Math.random() * 0.6 + 0.25,
+    vy: -(Math.random() * 22 + 10),
+    vx: (Math.random() - 0.5) * 14,
+    phase: Math.random() * Math.PI * 2,
+    hue: Math.random() > 0.35 ? '#fb923c' : '#fbbf24'
   }));
+
+  // Pre-render static industrial foundry floor & architecture for 60fps performance
+  const bgCanvas = document.createElement('canvas');
+  bgCanvas.width = W;
+  bgCanvas.height = H;
+  const bgCtx = bgCanvas.getContext('2d');
+
+  function buildFoundryBackdrop() {
+    // 1. Base soot-dark forged steel floor
+    bgCtx.fillStyle = '#111318';
+    bgCtx.fillRect(0, 0, W, H);
+
+    // 2. Heavy steel floor plates (64x64) with bevels & corner rivets
+    const tile = 64;
+    for (let y = 0; y < H; y += tile) {
+      for (let x = 0; x < W; x += tile) {
+        const checker = ((x / tile) + (y / tile)) % 2 === 0;
+        bgCtx.fillStyle = checker ? '#15181f' : '#12151b';
+        bgCtx.fillRect(x + 1, y + 1, tile - 2, tile - 2);
+
+        // Subtle plate seam highlight
+        bgCtx.strokeStyle = 'rgba(255, 255, 255, 0.03)';
+        bgCtx.lineWidth = 1;
+        bgCtx.strokeRect(x + 1.5, y + 1.5, tile - 3, tile - 3);
+
+        // Corner rivets
+        bgCtx.fillStyle = '#262b36';
+        const rOff = 6;
+        for (const [rx, ry] of [
+          [x + rOff, y + rOff],
+          [x + tile - rOff, y + rOff],
+          [x + rOff, y + tile - rOff],
+          [x + tile - rOff, y + tile - rOff]
+        ]) {
+          bgCtx.beginPath();
+          bgCtx.arc(rx, ry, 1.5, 0, Math.PI * 2);
+          bgCtx.fill();
+        }
+      }
+    }
+
+    // 3. Recessed central furnace grates (warm under-glow slots)
+    const grates = [
+      { x: W * 0.25 - 64, y: H * 0.5 - 48, w: 128, h: 96 },
+      { x: W * 0.75 - 64, y: H * 0.5 - 48, w: 128, h: 96 }
+    ];
+    for (const g of grates) {
+      bgCtx.fillStyle = '#090a0d';
+      bgCtx.fillRect(g.x, g.y, g.w, g.h);
+
+      // Warm sub-floor furnace glow
+      const grad = bgCtx.createRadialGradient(
+        g.x + g.w / 2, g.y + g.h / 2, 8,
+        g.x + g.w / 2, g.y + g.h / 2, 74
+      );
+      grad.addColorStop(0, 'rgba(234, 88, 12, 0.38)');
+      grad.addColorStop(1, 'rgba(234, 88, 12, 0)');
+      bgCtx.fillStyle = grad;
+      bgCtx.fillRect(g.x, g.y, g.w, g.h);
+
+      // Iron grate bars
+      bgCtx.fillStyle = '#1d212b';
+      for (let bx = g.x + 8; bx < g.x + g.w - 4; bx += 12) {
+        bgCtx.fillRect(bx, g.y + 4, 5, g.h - 8);
+      }
+      bgCtx.strokeStyle = '#2d3342';
+      bgCtx.lineWidth = 2;
+      bgCtx.strokeRect(g.x, g.y, g.w, g.h);
+    }
+
+    // 4. Center Crucible Magnetic Ring marking on floor
+    bgCtx.save();
+    bgCtx.translate(W / 2, H / 2);
+    bgCtx.strokeStyle = 'rgba(245, 158, 11, 0.14)';
+    bgCtx.lineWidth = 3;
+    bgCtx.beginPath();
+    bgCtx.arc(0, 0, 110, 0, Math.PI * 2);
+    bgCtx.stroke();
+
+    bgCtx.setLineDash([10, 8]);
+    bgCtx.strokeStyle = 'rgba(56, 189, 248, 0.16)';
+    bgCtx.lineWidth = 2;
+    bgCtx.beginPath();
+    bgCtx.arc(0, 0, 74, 0, Math.PI * 2);
+    bgCtx.stroke();
+    bgCtx.setLineDash([]);
+    bgCtx.restore();
+
+    // 5. Perimeter Molten Channels & Hazard Curbing
+    const trench = 20;
+    bgCtx.fillStyle = '#0a0b0e';
+    bgCtx.fillRect(0, 0, W, trench);
+    bgCtx.fillRect(0, H - trench, W, trench);
+
+    // Hazard stripe curbing along top and bottom trenches
+    const stripeW = 24;
+    for (let sx = -stripeW; sx < W + stripeW; sx += stripeW) {
+      bgCtx.fillStyle = (Math.floor(sx / stripeW) % 2 === 0) ? '#d97706' : '#181a20';
+      // Top curb
+      bgCtx.beginPath();
+      bgCtx.moveTo(sx, trench);
+      bgCtx.lineTo(sx + stripeW, trench);
+      bgCtx.lineTo(sx + stripeW - 8, trench + 6);
+      bgCtx.lineTo(sx - 8, trench + 6);
+      bgCtx.closePath();
+      bgCtx.fill();
+
+      // Bottom curb
+      bgCtx.beginPath();
+      bgCtx.moveTo(sx, H - trench);
+      bgCtx.lineTo(sx + stripeW, H - trench);
+      bgCtx.lineTo(sx + stripeW - 8, H - trench - 6);
+      bgCtx.lineTo(sx - 8, H - trench - 6);
+      bgCtx.closePath();
+      bgCtx.fill();
+    }
+
+    // 6. Four Corner Induction Pylons (copper-wound solenoid coils)
+    const corners = [
+      [34, 42],
+      [W - 34, 42],
+      [34, H - 42],
+      [W - 34, H - 42]
+    ];
+    for (const [cx, cy] of corners) {
+      bgCtx.fillStyle = '#1e222c';
+      bgCtx.strokeStyle = '#363d4e';
+      bgCtx.lineWidth = 2;
+      bgCtx.beginPath();
+      bgCtx.arc(cx, cy, 20, 0, Math.PI * 2);
+      bgCtx.fill();
+      bgCtx.stroke();
+
+      // Copper coil ring
+      bgCtx.strokeStyle = '#b45309';
+      bgCtx.lineWidth = 4;
+      bgCtx.beginPath();
+      bgCtx.arc(cx, cy, 12, 0, Math.PI * 2);
+      bgCtx.stroke();
+
+      // Inner core socket
+      bgCtx.fillStyle = '#090b10';
+      bgCtx.beginPath();
+      bgCtx.arc(cx, cy, 6, 0, Math.PI * 2);
+      bgCtx.fill();
+    }
+
+    // 7. Subtle dark overhead gantry beam shadows (diagonal framing)
+    bgCtx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+    bgCtx.lineWidth = 22;
+    bgCtx.beginPath();
+    bgCtx.moveTo(-20, 140);
+    bgCtx.lineTo(140, -20);
+    bgCtx.moveTo(W - 140, -20);
+    bgCtx.lineTo(W + 20, 140);
+    bgCtx.moveTo(-20, H - 140);
+    bgCtx.lineTo(140, H + 20);
+    bgCtx.moveTo(W - 140, H + 20);
+    bgCtx.lineTo(W + 20, H - 140);
+    bgCtx.stroke();
+  }
+
+  buildFoundryBackdrop();
 
   function createPlayer() {
     return {
@@ -388,15 +557,21 @@
     pulseBar.style.width = `${Math.min(100, Math.max(0, pulseReady * 100))}%`;
   }
 
-  function update(dt) {
-    // Background stars
-    for (const s of stars) {
-      s.y += s.speed * dt;
-      if (s.y > H) {
-        s.y = 0;
-        s.x = Math.random() * W;
+  function updateEmbers(dt) {
+    envTime += dt;
+    for (const e of embers) {
+      e.y += e.vy * dt;
+      e.x += (e.vx + Math.sin(envTime * 2 + e.phase) * 8) * dt;
+      if (e.y < -10) {
+        e.y = H + 10;
+        e.x = Math.random() * W;
       }
+      if (e.x < -10) e.x = W + 10;
+      if (e.x > W + 10) e.x = -10;
     }
+  }
+
+  function update(dt) {
 
     if (shakeTime > 0) {
       shakeTime = Math.max(0, shakeTime - dt);
@@ -432,8 +607,8 @@
     player.vx -= player.vx * friction * dt;
     player.vy -= player.vy * friction * dt;
 
-    player.x = Math.max(player.radius, Math.min(W - player.radius, player.x + player.vx * dt));
-    player.y = Math.max(player.radius, Math.min(H - player.radius, player.y + player.vy * dt));
+    player.x = Math.max(player.radius + 8, Math.min(W - player.radius - 8, player.x + player.vx * dt));
+    player.y = Math.max(player.radius + 26, Math.min(H - player.radius - 26, player.y + player.vy * dt));
     player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
 
     if (player.invuln > 0) player.invuln -= dt;
@@ -616,20 +791,75 @@
     updateHUD();
   }
 
-  function drawGrid() {
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.05)';
-    ctx.lineWidth = 1;
-    const step = 48;
-    ctx.beginPath();
-    for (let x = 0; x <= W; x += step) {
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, H);
+  function drawFoundryEnvironment() {
+    // 1. Pre-rendered steel floor plates, grates, curbing & pylons
+    ctx.drawImage(bgCanvas, 0, 0);
+
+    // 2. Animated molten slag channels (top & bottom trenches)
+    const trenchH = 18;
+    const moltenGradTop = ctx.createLinearGradient(0, 0, 0, trenchH);
+    moltenGradTop.addColorStop(0, '#7c2d12');
+    moltenGradTop.addColorStop(0.5, '#ea580c');
+    moltenGradTop.addColorStop(1, '#fbbf24');
+
+    const moltenGradBot = ctx.createLinearGradient(0, H - trenchH, 0, H);
+    moltenGradBot.addColorStop(0, '#fbbf24');
+    moltenGradBot.addColorStop(0.5, '#ea580c');
+    moltenGradBot.addColorStop(1, '#7c2d12');
+
+    ctx.fillStyle = moltenGradTop;
+    ctx.fillRect(0, 0, W, trenchH);
+    ctx.fillStyle = moltenGradBot;
+    ctx.fillRect(0, H - trenchH, W, trenchH);
+
+    // Animated molten wave highlights
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.35)';
+    for (let x = 0; x < W; x += 48) {
+      const waveOffset = Math.sin(envTime * 2.2 + x * 0.03) * 10;
+      ctx.beginPath();
+      ctx.ellipse(x + waveOffset, 9, 14, 3.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(x - waveOffset, H - 9, 14, 3.5, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
-    for (let y = 0; y <= H; y += step) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(W, y);
+
+    // 3. Pulsing corner induction pylon cores
+    const pulseGlow = 0.55 + Math.sin(envTime * 3.5) * 0.25;
+    const corners = [
+      [34, 42],
+      [W - 34, 42],
+      [34, H - 42],
+      [W - 34, H - 42]
+    ];
+    for (const [cx, cy] of corners) {
+      const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, 26);
+      g.addColorStop(0, `rgba(56, 189, 248, ${pulseGlow})`);
+      g.addColorStop(0.5, `rgba(245, 158, 11, ${pulseGlow * 0.35})`);
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 26, 0, Math.PI * 2);
+      ctx.fill();
     }
-    ctx.stroke();
+
+    // 4. Rising forge embers
+    for (const e of embers) {
+      const flicker = 0.65 + 0.35 * Math.sin(envTime * 6 + e.phase);
+      ctx.globalAlpha = e.alpha * flicker;
+      ctx.fillStyle = e.hue;
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // 5. Subtle warm furnace edge vignette
+    const vig = ctx.createRadialGradient(W / 2, H / 2, H * 0.32, W / 2, H / 2, W * 0.62);
+    vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vig.addColorStop(1, 'rgba(10, 6, 4, 0.55)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, W, H);
   }
 
   function draw() {
@@ -641,18 +871,7 @@
       ctx.translate(sx, sy);
     }
 
-    ctx.fillStyle = '#070b14';
-    ctx.fillRect(0, 0, W, H);
-
-    // Stars
-    for (const s of stars) {
-      ctx.fillStyle = `rgba(226, 232, 240, ${s.alpha})`;
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    drawGrid();
+    drawFoundryEnvironment();
 
     if (state === 'start') {
       ctx.restore();
@@ -786,6 +1005,9 @@
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
 
+    if (state !== 'paused') {
+      updateEmbers(dt);
+    }
     if (state === 'playing') {
       update(dt);
     }
