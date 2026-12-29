@@ -173,6 +173,14 @@
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
         osc.start(now);
         osc.stop(now + 0.28);
+      } else if (type === 'ricochet') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, now);
+        osc.frequency.exponentialRampToValueAtTime(1320, now + 0.07);
+        gain.gain.setValueAtTime(0.07, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+        osc.start(now);
+        osc.stop(now + 0.07);
       }
     }
   }
@@ -208,6 +216,7 @@
   let floatingTexts = [];
   let solenoids = [];
   let pinLocks = [];
+  let mirrors = [];
   let envTime = 0;
 
   // Rhythmic Challenge state (120 BPM foundry beat = 0.5s per beat)
@@ -449,6 +458,15 @@
     ];
   }
 
+  function createMirrors() {
+    return [
+      { id: 1, solenoidId: 1, x: 480, y: 155, length: 72, thickness: 10, angle: Math.PI / 4, targetAngle: Math.PI / 4 },
+      { id: 2, solenoidId: 2, x: 590, y: 320, length: 72, thickness: 10, angle: -Math.PI / 4, targetAngle: -Math.PI / 4 },
+      { id: 3, solenoidId: 3, x: 370, y: 320, length: 72, thickness: 10, angle: -Math.PI / 4, targetAngle: -Math.PI / 4 },
+      { id: 4, solenoidId: 4, x: 480, y: 485, length: 72, thickness: 10, angle: Math.PI / 4, targetAngle: Math.PI / 4 }
+    ];
+  }
+
   function resolveCircleRect(entity, rect) {
     const closestX = Math.max(rect.x, Math.min(entity.x, rect.x + rect.w));
     const closestY = Math.max(rect.y, Math.min(entity.y, rect.y + rect.h));
@@ -500,6 +518,13 @@
     for (const lock of pinLocks) {
       if (lock.solenoidId === sol.id) {
         lock.locked = false;
+      }
+    }
+    for (const mirror of mirrors) {
+      if (mirror.solenoidId === sol.id) {
+        mirror.targetAngle += Math.PI / 4; // Rotate 45 degrees on switch activation
+        spawnParticles(mirror.x, mirror.y, '#7dd3fc', 8, 120);
+        addFloatingText(mirror.x, mirror.y - 22, 'MIRROR +45°', '#7dd3fc');
       }
     }
 
@@ -559,6 +584,7 @@
     floatingTexts = [];
     solenoids = createSolenoids();
     pinLocks = createPinLocks();
+    mirrors = createMirrors();
     targetSwitchId = 1;
     updateHUD();
   }
@@ -932,14 +958,54 @@
       addFloatingText(player.x, player.y - 28, `WAVE ${wave}`, '#38bdf8');
     }
 
-    // Update bullets
+    // Update bullets & Mirror Panel ricochets
     for (let i = bullets.length - 1; i >= 0; i--) {
       const b = bullets[i];
       b.x += b.vx * dt;
       b.y += b.vy * dt;
+
+      // Check collision with rotating Mirror Panels
+      for (const m of mirrors) {
+        if (b.lastMirrorId === m.id) continue;
+        const cos = Math.cos(-m.angle);
+        const sin = Math.sin(-m.angle);
+        const dx = b.x - m.x;
+        const dy = b.y - m.y;
+        const localX = dx * cos - dy * sin;
+        const localY = dx * sin + dy * cos;
+
+        const halfL = m.length / 2;
+        const halfT = m.thickness / 2 + b.radius;
+        if (Math.abs(localX) <= halfL && Math.abs(localY) <= halfT) {
+          // Reflect velocity across mirror's local normal
+          let nx = -Math.sin(m.angle);
+          let ny = Math.cos(m.angle);
+          if (b.vx * nx + b.vy * ny > 0) {
+            nx = -nx;
+            ny = -ny;
+          }
+          const dot = b.vx * nx + b.vy * ny;
+          b.vx = b.vx - 2 * dot * nx;
+          b.vy = b.vy - 2 * dot * ny;
+          b.x += nx * 6;
+          b.y += ny * 6;
+          b.lastMirrorId = m.id;
+          b.ricocheted = true;
+          b.damage = Math.round(b.damage * 1.5);
+          sfx.play('ricochet');
+          spawnParticles(b.x, b.y, '#7dd3fc', 6, 130);
+          break;
+        }
+      }
+
       if (b.x < -20 || b.x > W + 20 || b.y < -20 || b.y > H + 20) {
         bullets.splice(i, 1);
       }
+    }
+
+    // Smoothly rotate Mirror Panels toward their 45-degree target angles
+    for (const m of mirrors) {
+      m.angle += (m.targetAngle - m.angle) * Math.min(1, 10 * dt);
     }
 
     // Magnetic Solenoid Machines & Interactive Switches
@@ -1367,6 +1433,46 @@
     }
   }
 
+  function drawMirrors() {
+    for (const m of mirrors) {
+      ctx.save();
+      ctx.translate(m.x, m.y);
+
+      // Subtle floor rotation ring
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.16)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, m.length / 2 + 4, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.rotate(m.angle);
+
+      // Industrial steel backing
+      ctx.fillStyle = '#1e293b';
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(-m.length / 2, -m.thickness / 2, m.length, m.thickness, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Reflective mirror surface
+      ctx.fillStyle = '#bae6fd';
+      ctx.shadowColor = '#38bdf8';
+      ctx.shadowBlur = 10;
+      ctx.fillRect(-m.length / 2 + 4, -2, m.length - 8, 4);
+      ctx.shadowBlur = 0;
+
+      // Center rotation pivot hub
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.arc(0, 0, 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+  }
+
   function drawPinLocks() {
     for (const lock of pinLocks) {
       ctx.save();
@@ -1445,6 +1551,7 @@
 
     drawSolenoids();
     drawPinLocks();
+    drawMirrors();
 
     // Shockwaves
     for (const sw of shockwaves) {
@@ -1468,12 +1575,12 @@
     }
 
     // Bullets
-    ctx.fillStyle = '#7dd3fc';
-    ctx.shadowColor = '#38bdf8';
-    ctx.shadowBlur = 12;
     for (const b of bullets) {
+      ctx.fillStyle = b.ricocheted ? '#fbbf24' : '#7dd3fc';
+      ctx.shadowColor = b.ricocheted ? '#fbbf24' : '#38bdf8';
+      ctx.shadowBlur = b.ricocheted ? 16 : 12;
       ctx.beginPath();
-      ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+      ctx.arc(b.x, b.y, b.ricocheted ? b.radius + 1 : b.radius, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.shadowBlur = 0;
