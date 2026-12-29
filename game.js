@@ -16,6 +16,8 @@
   const scoreVal = document.getElementById('scoreVal');
   const multVal = document.getElementById('multVal');
   const waveVal = document.getElementById('waveVal');
+  const rhythmVal = document.getElementById('rhythmVal');
+  const beatDot = document.getElementById('beatDot');
   const highScoreVal = document.getElementById('highScoreVal');
   const hpBar = document.getElementById('hpBar');
   const pulseBar = document.getElementById('pulseBar');
@@ -154,6 +156,23 @@
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
         osc.start(now);
         osc.stop(now + 0.14);
+      } else if (type === 'beat') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(175, now);
+        osc.frequency.exponentialRampToValueAtTime(85, now + 0.045);
+        gain.gain.setValueAtTime(0.04, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+        osc.start(now);
+        osc.stop(now + 0.045);
+      } else if (type === 'beatPerfect') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(523.25, now);
+        osc.frequency.setValueAtTime(659.25, now + 0.06);
+        osc.frequency.setValueAtTime(783.99, now + 0.12);
+        gain.gain.setValueAtTime(0.13, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+        osc.start(now);
+        osc.stop(now + 0.28);
       }
     }
   }
@@ -190,6 +209,13 @@
   let solenoids = [];
   let pinLocks = [];
   let envTime = 0;
+
+  // Rhythmic Challenge state (120 BPM foundry beat = 0.5s per beat)
+  const BEAT_DURATION = 0.5;
+  const BEAT_WINDOW = 0.14;
+  let beatTimer = 0;
+  let rhythmStreak = 0;
+  let targetSwitchId = 1;
 
   // Floating forge embers (replacing space stars)
   const embers = Array.from({ length: 65 }, () => ({
@@ -450,21 +476,63 @@
     }
   }
 
+  function isOnBeat() {
+    return beatTimer <= BEAT_WINDOW || beatTimer >= BEAT_DURATION - BEAT_WINDOW;
+  }
+
+  function pickNextTargetSwitch(excludeId = -1) {
+    const readyOnes = solenoids.filter((s) => s.state === 'ready' && s.id !== excludeId);
+    const pool = readyOnes.length > 0 ? readyOnes : solenoids.filter((s) => s.id !== excludeId);
+    if (pool.length > 0) {
+      targetSwitchId = pool[Math.floor(Math.random() * pool.length)].id;
+    }
+  }
+
   function activateSolenoid(sol) {
     if (sol.state !== 'ready') return false;
+    const onBeat = isOnBeat();
+    const isTarget = sol.id === targetSwitchId;
+
     sol.state = 'active';
-    sol.timer = sol.activeDuration;
+    sol.timer = sol.activeDuration + (onBeat ? 2.5 : 0);
+    sol.fieldRadius = onBeat ? 240 : 195;
+
     for (const lock of pinLocks) {
       if (lock.solenoidId === sol.id) {
         lock.locked = false;
       }
     }
-    sfx.play('switch');
+
+    if (onBeat) {
+      rhythmStreak++;
+      const beatBonus = (isTarget ? 500 : 250) * multiplier;
+      score += beatBonus;
+      sfx.play('beatPerfect');
+      addShake(7, 0.2);
+      spawnParticles(sol.sx, sol.sy, '#fbbf24', 16, 190);
+      spawnParticles(sol.x, sol.y, '#38bdf8', 22, 240);
+
+      if (isTarget) {
+        player.hp = Math.min(player.maxHp, player.hp + 10);
+        player.pulseCooldown = 0;
+        addFloatingText(sol.sx, sol.sy - 26, `SYNC CHALLENGE! +${beatBonus}`, '#fbbf24');
+        pickNextTargetSwitch(sol.id);
+      } else {
+        addFloatingText(sol.sx, sol.sy - 26, `PERFECT BEAT! x${rhythmStreak} +${beatBonus}`, '#fbbf24');
+      }
+    } else {
+      rhythmStreak = 0;
+      sfx.play('switch');
+      addShake(4, 0.14);
+      spawnParticles(sol.sx, sol.sy, '#38bdf8', 10, 140);
+      spawnParticles(sol.x, sol.y, '#38bdf8', 16, 200);
+      addFloatingText(sol.sx, sol.sy - 22, `OFF-BEAT (SOLENOID #${sol.id})`, '#fb923c');
+      if (isTarget) {
+        pickNextTargetSwitch(sol.id);
+      }
+    }
+
     sfx.play('pinlock');
-    addShake(5, 0.16);
-    spawnParticles(sol.sx, sol.sy, '#38bdf8', 10, 140);
-    spawnParticles(sol.x, sol.y, '#38bdf8', 18, 220);
-    addFloatingText(sol.x, sol.y - 34, `SOLENOID #${sol.id} ONLINE!`, '#38bdf8');
     return true;
   }
 
@@ -479,6 +547,8 @@
     shakeTime = 0;
     shakeMag = 0;
     magnetTimer = 0;
+    beatTimer = 0;
+    rhythmStreak = 0;
 
     player = createPlayer();
     bullets = [];
@@ -489,6 +559,7 @@
     floatingTexts = [];
     solenoids = createSolenoids();
     pinLocks = createPinLocks();
+    targetSwitchId = 1;
     updateHUD();
   }
 
@@ -690,6 +761,8 @@
     scoreVal.textContent = score.toLocaleString();
     multVal.textContent = `x${multiplier}`;
     waveVal.textContent = String(wave);
+    rhythmVal.textContent = rhythmStreak > 0 ? `🔥 ${rhythmStreak}` : '0';
+    beatDot.classList.toggle('on-beat', isOnBeat());
     hpBar.style.width = `${Math.max(0, (player.hp / player.maxHp) * 100)}%`;
     const pulseReady = 1 - player.pulseCooldown / player.pulseMaxCooldown;
     pulseBar.style.width = `${Math.min(100, Math.max(0, pulseReady * 100))}%`;
@@ -710,6 +783,12 @@
   }
 
   function update(dt) {
+    // Advance foundry beat clock (120 BPM)
+    beatTimer += dt;
+    if (beatTimer >= BEAT_DURATION) {
+      beatTimer -= BEAT_DURATION;
+      sfx.play('beat');
+    }
 
     if (shakeTime > 0) {
       shakeTime = Math.max(0, shakeTime - dt);
@@ -1223,9 +1302,30 @@
       ctx.save();
       ctx.translate(sol.sx, sol.sy);
 
+      const onBeatNow = isOnBeat();
+      const isTarget = sol.id === targetSwitchId;
+
+      // Rhythmic contracting timing ring on armed switches
+      if (isReady) {
+        const beatFrac = beatTimer / BEAT_DURATION;
+        const ringR = 16 + (1 - beatFrac) * 22;
+        ctx.strokeStyle = onBeatNow ? '#fbbf24' : (isTarget ? 'rgba(244, 63, 94, 0.75)' : 'rgba(56, 189, 248, 0.45)');
+        ctx.lineWidth = onBeatNow ? 3 : 1.75;
+        ctx.beginPath();
+        ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        if (isTarget) {
+          ctx.font = '800 9px "Segoe UI", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = onBeatNow ? '#fbbf24' : '#fb7185';
+          ctx.fillText('SYNC TARGET', 0, 27);
+        }
+      }
+
       // Switch base plate
       ctx.fillStyle = '#181b22';
-      ctx.strokeStyle = isReady ? '#22c55e' : (isActive ? '#38bdf8' : '#52525b');
+      ctx.strokeStyle = isReady ? (onBeatNow ? '#fbbf24' : '#22c55e') : (isActive ? '#38bdf8' : '#52525b');
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.roundRect(-14, -14, 28, 28, 6);

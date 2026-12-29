@@ -111,6 +111,23 @@ canvas {
   color: var(--gold);
 }
 
+.beat-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.35);
+  margin-left: 4px;
+  vertical-align: middle;
+  transition: transform 0.06s ease-out, background 0.06s ease-out;
+}
+
+.beat-dot.on-beat {
+  background: var(--gold);
+  box-shadow: 0 0 8px var(--gold);
+  transform: scale(1.45);
+}
+
 .bar-group {
   flex: 1;
   display: flex;
