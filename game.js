@@ -644,6 +644,19 @@
     return receivers;
   }
 
+  function resolveCircleCircle(entity, obstacle) {
+    const dx = entity.x - obstacle.x;
+    const dy = entity.y - obstacle.y;
+    const minDist = entity.radius + obstacle.radius;
+    const distSq = dx * dx + dy * dy;
+    if (distSq >= minDist * minDist) return;
+
+    const dist = Math.sqrt(distSq) || 0.001;
+    const overlap = minDist - dist;
+    entity.x += (dx / dist) * overlap;
+    entity.y += (dy / dist) * overlap;
+  }
+
   function resolveCircleRect(entity, rect) {
     const closestX = Math.max(rect.x, Math.min(entity.x, rect.x + rect.w));
     const closestY = Math.max(rect.y, Math.min(entity.y, rect.y + rect.h));
@@ -1251,6 +1264,11 @@
       }
     }
 
+    // Solid Solenoid Machine housing collisions
+    for (const sol of solenoids) {
+      resolveCircleCircle(player, sol);
+    }
+
     // Split-Lane Foundry Divider collisions (Level 2+)
     for (const div of splitDividers) {
       resolveCircleRect(player, div);
@@ -1377,9 +1395,9 @@
       b.x += b.vx * dt;
       b.y += b.vy * dt;
 
-      // Check collision with rotating Mirror Panels
+      // Check collision with rotating Mirror Panels (capped at 4 bounces)
       for (const m of mirrors) {
-        if (b.lastMirrorId === m.id) continue;
+        if (b.lastMirrorId === m.id || (b.bounces || 0) >= 4) continue;
         const cos = Math.cos(-m.angle);
         const sin = Math.sin(-m.angle);
         const dx = b.x - m.x;
@@ -1579,13 +1597,35 @@
       e.x += e.vx * dt;
       e.y += e.vy * dt;
 
-      // Proper enemy collision with Split-Lane Dividers & Locked Pin Locks
+      // Proper enemy collision with Solenoid Housings, Split-Lane Dividers & Locked Pin Locks
+      for (const sol of solenoids) {
+        resolveCircleCircle(e, sol);
+      }
       for (const div of splitDividers) {
         resolveCircleRect(e, div);
       }
       for (const lock of pinLocks) {
         if (lock.locked) resolveCircleRect(e, lock);
       }
+
+      // Moving Saw Hazard vs Enemy collision
+      let slicedBySaw = false;
+      for (const hz of movingHazards) {
+        const hdx = e.x - hz.x;
+        const hdy = e.y - hz.y;
+        const hdist = Math.hypot(hdx, hdy) || 1;
+        if (hdist < e.radius + hz.radius) {
+          e.hp -= 45 * dt;
+          e.vx += (hdx / hdist) * 260 * dt;
+          e.vy += (hdy / hdist) * 260 * dt;
+          if (e.hp <= 0) {
+            destroyEnemy(i);
+            slicedBySaw = true;
+            break;
+          }
+        }
+      }
+      if (slicedBySaw) continue;
 
       if (e.hp <= 0) {
         if (inSolenoidField) {
