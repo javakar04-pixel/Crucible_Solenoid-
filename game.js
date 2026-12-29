@@ -226,12 +226,15 @@
   let rhythmStreak = 0;
   let targetSwitchId = 1;
 
-  // Level 1 Training Hall progress
+  // Level 1 Training Hall progress & 3 simple switch challenges
   const training = {
     moved: false,
     jumped: false,
     switched: false,
-    fired: false
+    fired: false,
+    challenge1: false, // Activate any switch
+    challenge2: false, // Pass through a retracted Pin Lock gate
+    challenge3: false  // Activate any switch ON-BEAT
   };
 
   // Floating forge embers (replacing space stars)
@@ -567,6 +570,21 @@
 
     sfx.play('pinlock');
     training.switched = true;
+
+    // Level 1 Switch Challenges
+    if (wave === 1) {
+      if (!training.challenge1) {
+        training.challenge1 = true;
+        score += 150;
+        addFloatingText(sol.sx, sol.sy - 42, 'SWITCH CHALLENGE 1/3 CLEAR! +150', '#4ade80');
+      }
+      if (onBeat && !training.challenge3 && training.challenge2) {
+        training.challenge3 = true;
+        score += 300;
+        player.hp = Math.min(player.maxHp, player.hp + 10);
+        addFloatingText(sol.sx, sol.sy - 42, 'SWITCH CHALLENGE 3/3 CLEAR! +300', '#fbbf24');
+      }
+    }
     return true;
   }
 
@@ -587,6 +605,9 @@
     training.jumped = false;
     training.switched = false;
     training.fired = false;
+    training.challenge1 = false;
+    training.challenge2 = false;
+    training.challenge3 = false;
 
     player = createPlayer();
     bullets = [];
@@ -873,6 +894,19 @@
       lock.openAnim += (targetAnim - lock.openAnim) * Math.min(1, 10 * dt);
       if (lock.locked) {
         resolveCircleRect(player, lock);
+      } else if (
+        wave === 1 &&
+        training.challenge1 &&
+        !training.challenge2 &&
+        player.x >= lock.x - 4 &&
+        player.x <= lock.x + lock.w + 4 &&
+        player.y >= lock.y &&
+        player.y <= lock.y + lock.h
+      ) {
+        training.challenge2 = true;
+        score += 200;
+        sfx.play('orb');
+        addFloatingText(player.x, player.y - 28, 'SWITCH CHALLENGE 2/3 CLEAR! +200', '#4ade80');
       }
     }
 
@@ -1746,21 +1780,26 @@
   }
 
   function drawTrainingBanner() {
-    let prompt = 'TRAINING: CLEAR REMAINING TRAINING DRONES!';
-    if (!training.moved || !training.jumped) {
-      prompt = 'TRAINING [1/4]: MOVE WITH [W A S D] & JUMP WITH [SPACE]';
-    } else if (!training.switched) {
-      prompt = 'TRAINING [2/4]: STEP ON A GLOWING SWITCH (OR PRESS [E]) TO ACTIVATE SOLENOID';
-    } else if (!training.fired) {
-      prompt = 'TRAINING [3/4]: AIM WITH MOUSE & FIRE [CLICK / F] (BOUNCE OFF MIRRORS!)';
+    const doneCount =
+      (training.challenge1 ? 1 : 0) +
+      (training.challenge2 ? 1 : 0) +
+      (training.challenge3 ? 1 : 0);
+
+    let prompt = `SWITCH CHALLENGES (${doneCount}/3) COMPLETE! CLEAR DRONES TO ADVANCE`;
+    if (!training.challenge1) {
+      prompt = 'CHALLENGE 1/3: STEP ON A GLOWING SWITCH (OR PRESS [E]) TO ACTIVATE SOLENOID';
+    } else if (!training.challenge2) {
+      prompt = 'CHALLENGE 2/3: WALK THROUGH AN OPENED MECHANICAL PIN LOCK GATE';
+    } else if (!training.challenge3) {
+      prompt = 'CHALLENGE 3/3: ACTIVATE A SWITCH ON-BEAT (GOLD RING FLASH) FOR OVERCHARGE';
     }
 
     ctx.save();
-    const boxW = Math.min(W - 80, 620);
+    const boxW = Math.min(W - 60, 680);
     const boxX = (W - boxW) / 2;
     const boxY = H - 56;
-    ctx.fillStyle = 'rgba(14, 16, 21, 0.86)';
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+    ctx.fillStyle = 'rgba(14, 16, 21, 0.88)';
+    ctx.strokeStyle = doneCount === 3 ? 'rgba(74, 222, 128, 0.6)' : 'rgba(56, 189, 248, 0.45)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.roundRect(boxX, boxY, boxW, 28, 8);
@@ -1769,7 +1808,7 @@
 
     ctx.font = '700 12px "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#e0f2fe';
+    ctx.fillStyle = doneCount === 3 ? '#86efac' : '#e0f2fe';
     ctx.fillText(prompt, W / 2, boxY + 18);
     ctx.restore();
   }
