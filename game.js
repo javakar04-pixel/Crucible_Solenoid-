@@ -265,6 +265,13 @@
   let rhythmStreak = 0;
   let targetSwitchId = 1;
 
+  // Level 2+ Dual Target Solenoid Challenge state
+  let dualTargetIds = [1, 4];
+  let dualHitIds = new Set();
+  let dualSyncTimer = 0;
+  let dualChallengesCleared = 0;
+  let dualArcFlash = null;
+
   // Level 1 Training Hall progress & 3 simple switch challenges
   const training = {
     moved: false,
@@ -624,6 +631,16 @@
     }
   }
 
+  function pickDualTargets() {
+    const upper = [1, 2];
+    const lower = [3, 4];
+    const u = upper[Math.floor(Math.random() * upper.length)];
+    const l = lower[Math.floor(Math.random() * lower.length)];
+    dualTargetIds = [u, l];
+    dualHitIds.clear();
+    dualSyncTimer = 0;
+  }
+
   function activateSolenoid(sol) {
     if (sol.state !== 'ready') return false;
     const onBeat = isOnBeat();
@@ -678,6 +695,39 @@
     sfx.play('pinlock');
     training.switched = true;
 
+    // Level 2+ Dual Target Solenoid Challenge
+    if (wave >= 2 && dualTargetIds.includes(sol.id)) {
+      dualHitIds.add(sol.id);
+      if (dualHitIds.size === 1) {
+        dualSyncTimer = 8.5;
+        addFloatingText(sol.sx, sol.sy - 42, 'DUAL SYNC 1/2! HIT 2ND TARGET!', '#f43f5e');
+      } else if (dualHitIds.size >= 2) {
+        dualChallengesCleared++;
+        const dualBonus = 800 * multiplier;
+        score += dualBonus;
+        player.hp = Math.min(player.maxHp, player.hp + 15);
+        player.pulseCooldown = 0;
+        sfx.play('levelComplete');
+        addShake(9, 0.28);
+
+        const sA = solenoids.find((s) => s.id === dualTargetIds[0]);
+        const sB = solenoids.find((s) => s.id === dualTargetIds[1]);
+        if (sA && sB) {
+          dualArcFlash = { x1: sA.x, y1: sA.y, x2: sB.x, y2: sB.y, life: 0.75 };
+          // Zap all enemies caught between or near the dual solenoids
+          for (let i = enemies.length - 1; i >= 0; i--) {
+            const en = enemies[i];
+            en.hp -= 45;
+            en.stun = 1.2;
+            spawnParticles(en.x, en.y, '#38bdf8', 8, 160);
+            if (en.hp <= 0) destroyEnemy(i);
+          }
+        }
+        addFloatingText(player.x, player.y - 36, `DUAL SOLENOID SYNC! +${dualBonus}`, '#fbbf24');
+        pickDualTargets();
+      }
+    }
+
     // Level 1 Switch Challenges
     if (wave === 1) {
       if (!training.challenge1) {
@@ -729,6 +779,9 @@
     setupLevelLayout(wave);
     slagBurnTimer = 0;
     targetSwitchId = 1;
+    dualChallengesCleared = 0;
+    dualArcFlash = null;
+    pickDualTargets();
     updateHUD();
   }
 
@@ -794,6 +847,7 @@
     bullets = [];
     orbs = [];
     setupLevelLayout(wave);
+    pickDualTargets();
     state = 'playing';
     levelCompleteScreen.classList.add('hidden');
     sfx.play('wave');
@@ -1278,6 +1332,20 @@
       m.angle += (m.targetAngle - m.angle) * Math.min(1, 10 * dt);
     }
 
+    // Level 2+ Dual Target Sync countdown & arc flash
+    if (dualSyncTimer > 0) {
+      dualSyncTimer -= dt;
+      if (dualSyncTimer <= 0) {
+        dualSyncTimer = 0;
+        dualHitIds.clear();
+        addFloatingText(player.x, player.y - 26, 'DUAL SYNC EXPIRED', '#fb923c');
+      }
+    }
+    if (dualArcFlash) {
+      dualArcFlash.life -= dt;
+      if (dualArcFlash.life <= 0) dualArcFlash = null;
+    }
+
     // Magnetic Solenoid Machines & Interactive Switches
     for (const sol of solenoids) {
       if (sol.state === 'ready') {
@@ -1639,7 +1707,10 @@
       ctx.translate(sol.sx, sol.sy);
 
       const onBeatNow = isOnBeat();
-      const isTarget = sol.id === targetSwitchId;
+      const isTarget =
+        wave >= 2
+          ? dualTargetIds.includes(sol.id) && !dualHitIds.has(sol.id)
+          : sol.id === targetSwitchId;
 
       // Rhythmic contracting timing ring on armed switches
       if (isReady) {
@@ -1655,7 +1726,7 @@
           ctx.font = '800 9px "Segoe UI", sans-serif';
           ctx.textAlign = 'center';
           ctx.fillStyle = onBeatNow ? '#fbbf24' : '#fb7185';
-          ctx.fillText('SYNC TARGET', 0, 27);
+          ctx.fillText(wave >= 2 ? 'DUAL TARGET' : 'SYNC TARGET', 0, 27);
         }
       }
 
@@ -2076,8 +2147,51 @@
 
     if (wave === 1 && state === 'playing') {
       drawTrainingBanner();
+    } else if (wave >= 2 && state === 'playing') {
+      drawDualChallengeBanner();
     }
 
+    if (dualArcFlash) {
+      ctx.save();
+      ctx.strokeStyle = '#fbbf24';
+      ctx.shadowColor = '#38bdf8';
+      ctx.shadowBlur = 18;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(dualArcFlash.x1, dualArcFlash.y1);
+      const mx = (dualArcFlash.x1 + dualArcFlash.x2) / 2 + (Math.random() - 0.5) * 32;
+      const my = (dualArcFlash.y1 + dualArcFlash.y2) / 2 + (Math.random() - 0.5) * 32;
+      ctx.lineTo(mx, my);
+      ctx.lineTo(dualArcFlash.x2, dualArcFlash.y2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  function drawDualChallengeBanner() {
+    let text = `DUAL TARGET SOLENOID CHALLENGE (${dualChallengesCleared} CLEARED): HIT BOTH [DUAL TARGET] SWITCHES!`;
+    if (dualHitIds.size === 1) {
+      text = `DUAL SYNC 1/2 LOCKED! HIT 2ND [DUAL TARGET] WITHIN ${dualSyncTimer.toFixed(1)}s!`;
+    }
+
+    ctx.save();
+    const boxW = Math.min(W - 60, 680);
+    const boxX = (W - boxW) / 2;
+    const boxY = H - 56;
+    ctx.fillStyle = 'rgba(14, 16, 21, 0.88)';
+    ctx.strokeStyle = dualHitIds.size === 1 ? 'rgba(244, 63, 94, 0.75)' : 'rgba(245, 158, 11, 0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(boxX, boxY, boxW, 28, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '700 12px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = dualHitIds.size === 1 ? '#fda4af' : '#fde68a';
+    ctx.fillText(text, W / 2, boxY + 18);
     ctx.restore();
   }
 
