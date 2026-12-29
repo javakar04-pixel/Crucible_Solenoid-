@@ -217,6 +217,8 @@
   let solenoids = [];
   let pinLocks = [];
   let mirrors = [];
+  let slagHazards = [];
+  let slagBurnTimer = 0;
   let envTime = 0;
 
   // Rhythmic Challenge state (120 BPM foundry beat = 0.5s per beat)
@@ -469,6 +471,15 @@
     ];
   }
 
+  function createSlagHazards() {
+    return [
+      { x: 480, y: 225, radius: 34, phase: 0 },
+      { x: 480, y: 415, radius: 34, phase: 1.6 },
+      { x: 245, y: 320, radius: 36, phase: 3.1 },
+      { x: 715, y: 320, radius: 36, phase: 4.7 }
+    ];
+  }
+
   function createMirrors() {
     return [
       { id: 1, solenoidId: 1, x: 480, y: 155, length: 72, thickness: 10, angle: Math.PI / 4, targetAngle: Math.PI / 4 },
@@ -619,6 +630,8 @@
     solenoids = createSolenoids();
     pinLocks = createPinLocks();
     mirrors = createMirrors();
+    slagHazards = createSlagHazards();
+    slagBurnTimer = 0;
     targetSwitchId = 1;
     updateHUD();
   }
@@ -887,6 +900,33 @@
 
     player.x = Math.max(player.radius + 8, Math.min(W - player.radius - 8, player.x + player.vx * dt));
     player.y = Math.max(player.radius + 26, Math.min(H - player.radius - 26, player.y + player.vy * dt));
+
+    // Cooling Slag Hazards (slow & burn grounded player; jump with Space to clear safely)
+    if (slagBurnTimer > 0) slagBurnTimer = Math.max(0, slagBurnTimer - dt);
+    let onSlag = false;
+    for (const slag of slagHazards) {
+      if (player.z < 14 && Math.hypot(player.x - slag.x, player.y - slag.y) < slag.radius + player.radius * 0.45) {
+        onSlag = true;
+        break;
+      }
+    }
+    if (onSlag) {
+      player.vx *= Math.pow(0.18, dt);
+      player.vy *= Math.pow(0.18, dt);
+      if (slagBurnTimer <= 0) {
+        slagBurnTimer = 0.6;
+        player.hp -= wave === 1 ? 6 : 12;
+        sfx.play('hit');
+        spawnParticles(player.x, player.y + 8, '#fb923c', 6, 110);
+        addFloatingText(player.x, player.y - 22, 'SLAG HEAT! JUMP [SPACE]', '#fb923c');
+        if (player.hp <= 0) {
+          player.hp = 0;
+          updateHUD();
+          endGame();
+          return;
+        }
+      }
+    }
 
     // Mechanical Pin Lock collisions (block player path when locked)
     for (const lock of pinLocks) {
@@ -1484,6 +1524,53 @@
     }
   }
 
+  function drawSlagHazards() {
+    for (const slag of slagHazards) {
+      const heat = 0.65 + 0.35 * Math.sin(envTime * 3.2 + slag.phase);
+      ctx.save();
+      ctx.translate(slag.x, slag.y);
+
+      // Outer molten glow
+      const glow = ctx.createRadialGradient(0, 0, slag.radius * 0.2, 0, 0, slag.radius + 10);
+      glow.addColorStop(0, `rgba(234, 88, 12, ${0.42 * heat})`);
+      glow.addColorStop(1, 'rgba(234, 88, 12, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, slag.radius + 10, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Dark cooling slag crust
+      ctx.fillStyle = '#1c1917';
+      ctx.strokeStyle = `rgba(249, 115, 22, ${0.75 * heat})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let k = 0; k < 8; k++) {
+        const a = (k * Math.PI) / 4;
+        const r = slag.radius * (k % 2 === 0 ? 1 : 0.88);
+        const px = Math.cos(a) * r;
+        const py = Math.sin(a) * r;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing molten cracks inside the cooling crust
+      ctx.strokeStyle = `rgba(251, 191, 36, ${0.8 * heat})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-slag.radius * 0.55, -6);
+      ctx.lineTo(-4, 2);
+      ctx.lineTo(slag.radius * 0.5, -10);
+      ctx.moveTo(-6, 2);
+      ctx.lineTo(8, slag.radius * 0.52);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
   function drawMirrors() {
     for (const m of mirrors) {
       ctx.save();
@@ -1604,6 +1691,7 @@
       drawTrainingHallMarkings();
     }
 
+    drawSlagHazards();
     drawSolenoids();
     drawPinLocks();
     drawMirrors();
