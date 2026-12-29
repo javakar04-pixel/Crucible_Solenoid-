@@ -121,6 +121,22 @@
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
         osc.start(now);
         osc.stop(now + 0.4);
+      } else if (type === 'jump') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(210, now);
+        osc.frequency.exponentialRampToValueAtTime(490, now + 0.12);
+        gain.gain.setValueAtTime(0.1, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+        osc.start(now);
+        osc.stop(now + 0.12);
+      } else if (type === 'land') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(120, now);
+        osc.frequency.exponentialRampToValueAtTime(55, now + 0.08);
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+        osc.start(now);
+        osc.stop(now + 0.08);
       }
     }
   }
@@ -335,8 +351,17 @@
     return {
       x: W / 2,
       y: H / 2,
+      z: 0,
       vx: 0,
       vy: 0,
+      vz: 0,
+      grounded: true,
+      coyoteTimer: 0,
+      jumpBuffer: 0,
+      facing: 1,
+      walkCycle: 0,
+      squashX: 1,
+      squashY: 1,
       radius: 15,
       angle: 0,
       hp: 100,
@@ -616,8 +641,8 @@
       ay /= len;
     }
 
-    const accel = 1850;
-    const friction = 7.5;
+    const accel = 1950;
+    const friction = 8.2;
     player.vx += ax * accel * dt;
     player.vy += ay * accel * dt;
     player.vx -= player.vx * friction * dt;
@@ -625,18 +650,73 @@
 
     player.x = Math.max(player.radius + 8, Math.min(W - player.radius - 8, player.x + player.vx * dt));
     player.y = Math.max(player.radius + 26, Math.min(H - player.radius - 26, player.y + player.vy * dt));
-    player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+    player.angle = Math.atan2(mouse.y - (player.y - player.z), mouse.x - player.x);
+
+    const moveSpeed = Math.hypot(player.vx, player.vy);
+    if (Math.abs(player.vx) > 15) {
+      player.facing = player.vx >= 0 ? 1 : -1;
+    } else {
+      player.facing = Math.cos(player.angle) >= 0 ? 1 : -1;
+    }
+    if (player.grounded && moveSpeed > 18) {
+      player.walkCycle += moveSpeed * dt * 0.065;
+    }
+
+    // Jump physics (smooth vertical arc, coyote time, jump buffer, variable jump height)
+    if (player.grounded) {
+      player.coyoteTimer = 0.1;
+    } else {
+      player.coyoteTimer = Math.max(0, player.coyoteTimer - dt);
+    }
+    if (player.jumpBuffer > 0) {
+      player.jumpBuffer = Math.max(0, player.jumpBuffer - dt);
+    }
+
+    if (player.jumpBuffer > 0 && player.coyoteTimer > 0) {
+      player.vz = 560;
+      player.grounded = false;
+      player.coyoteTimer = 0;
+      player.jumpBuffer = 0;
+      player.squashX = 0.78;
+      player.squashY = 1.26;
+      sfx.play('jump');
+      spawnParticles(player.x, player.y + 10, '#94a3b8', 6, 90);
+    }
+
+    if (!player.grounded) {
+      const gravity = 1650;
+      player.vz -= gravity * dt;
+      // Variable jump height when Space is released early
+      if (!keys.has('Space') && player.vz > 180) {
+        player.vz -= gravity * 1.4 * dt;
+      }
+      player.z += player.vz * dt;
+
+      if (player.z <= 0) {
+        player.z = 0;
+        player.vz = 0;
+        player.grounded = true;
+        player.squashX = 1.28;
+        player.squashY = 0.74;
+        sfx.play('land');
+        spawnParticles(player.x, player.y + 10, '#fbbf24', 7, 110);
+      }
+    }
+
+    // Smoothly recover squash & stretch
+    player.squashX += (1 - player.squashX) * Math.min(1, 14 * dt);
+    player.squashY += (1 - player.squashY) * Math.min(1, 14 * dt);
 
     if (player.invuln > 0) player.invuln -= dt;
     if (player.fireCooldown > 0) player.fireCooldown -= dt;
     if (player.pulseCooldown > 0) player.pulseCooldown = Math.max(0, player.pulseCooldown - dt);
 
-    // Firing
-    if ((mouse.down || keys.has('Space')) && player.fireCooldown <= 0) {
+    // Firing (Mouse Left-Click or F)
+    if ((mouse.down || keys.has('KeyF')) && player.fireCooldown <= 0) {
       player.fireCooldown = 0.13;
       const speed = 640;
-      const muzzleX = player.x + Math.cos(player.angle) * 18;
-      const muzzleY = player.y + Math.sin(player.angle) * 18;
+      const muzzleX = player.x + Math.cos(player.angle) * 20;
+      const muzzleY = (player.y - player.z) + Math.sin(player.angle) * 20;
       bullets.push({
         x: muzzleX,
         y: muzzleY,
@@ -716,8 +796,8 @@
       }
       if (killed) continue;
 
-      // Player collision
-      if (player.invuln <= 0 && dist < e.radius + player.radius) {
+      // Player collision (can jump over ground enemies when airborne)
+      if (player.invuln <= 0 && player.z < 18 && dist < e.radius + player.radius) {
         player.hp -= 20;
         player.invuln = 0.85;
         sfx.play('damage');
@@ -963,31 +1043,68 @@
       ctx.restore();
     }
 
-    // Player (Solenoid Core)
+    // Player Character (Foundry Solenoid Engineer with smooth movement & jump)
+    // Dynamic ground shadow
+    const shadowScale = Math.max(0.42, 1 - player.z / 130);
+    ctx.fillStyle = `rgba(0, 0, 0, ${0.48 * shadowScale})`;
+    ctx.beginPath();
+    ctx.ellipse(player.x, player.y + 13, 14 * shadowScale, 6 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
     const blink = player.invuln > 0 && Math.floor(player.invuln * 16) % 2 === 0;
     if (!blink) {
       ctx.save();
-      ctx.translate(player.x, player.y);
-      ctx.rotate(player.angle);
+      ctx.translate(player.x, player.y - player.z);
+      ctx.scale(player.squashX, player.squashY);
 
-      // Outer magnetic ring
-      ctx.strokeStyle = player.pulseCooldown <= 0 ? '#38bdf8' : 'rgba(148, 163, 184, 0.45)';
-      ctx.lineWidth = 2.5;
+      // Solenoid readiness ring around feet/core
+      ctx.strokeStyle = player.pulseCooldown <= 0 ? 'rgba(56, 189, 248, 0.7)' : 'rgba(148, 163, 184, 0.35)';
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(0, 0, player.radius + 5, 0, Math.PI * 2);
+      ctx.arc(0, 0, player.radius + 6, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Ship body
-      ctx.fillStyle = '#e0f2fe';
-      ctx.shadowColor = '#38bdf8';
-      ctx.shadowBlur = 16;
+      // Animated legs
+      const stride = player.grounded ? Math.sin(player.walkCycle) * 4.5 : -3;
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(-7, 6 + stride * 0.4, 5, 9);
+      ctx.fillRect(2, 6 - stride * 0.4, 5, 9);
+
+      // Solenoid backpack coil
+      ctx.fillStyle = '#b45309';
+      ctx.fillRect(player.facing > 0 ? -13 : 7, -6, 6, 13);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(player.facing > 0 ? -12 : 8, -3, 4, 7);
+
+      // Armored torso
+      ctx.fillStyle = '#475569';
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(player.radius + 4, 0);
-      ctx.lineTo(-player.radius + 2, -player.radius * 0.85);
-      ctx.lineTo(-player.radius * 0.45, 0);
-      ctx.lineTo(-player.radius + 2, player.radius * 0.85);
-      ctx.closePath();
+      ctx.roundRect(-9, -7, 18, 15, 4);
       ctx.fill();
+      ctx.stroke();
+
+      // Helmet & glowing cyan visor
+      ctx.fillStyle = '#cbd5e1';
+      ctx.beginPath();
+      ctx.arc(0, -11, 8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#38bdf8';
+      ctx.shadowColor = '#38bdf8';
+      ctx.shadowBlur = 10;
+      ctx.fillRect(player.facing > 0 ? 1 : -7, -13, 6, 4);
+      ctx.shadowBlur = 0;
+
+      // Aiming plasma emitter arm
+      ctx.save();
+      ctx.rotate(player.angle);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(4, -2.5, 16, 5);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(16, -2, 5, 4);
+      ctx.restore();
 
       ctx.restore();
     }
@@ -1034,7 +1151,12 @@
   // --- Event Listeners ---
   window.addEventListener('keydown', (e) => {
     keys.add(e.code);
-    if (e.code === 'KeyP' || e.code === 'Escape') {
+    if (e.code === 'Space') {
+      if (state === 'playing') {
+        e.preventDefault();
+        player.jumpBuffer = 0.12;
+      }
+    } else if (e.code === 'KeyP' || e.code === 'Escape') {
       if (state === 'playing' || state === 'paused') togglePause();
     } else if (e.code === 'KeyM') {
       sfx.muted = !sfx.muted;
