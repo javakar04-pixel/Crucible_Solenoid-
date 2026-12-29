@@ -64,8 +64,10 @@
         <p class="subtitle">
           Pilot the electromagnetic core inside the foundry. Blast incoming drones, trigger your Solenoid Pulse to repel threats &amp; magnetize energy shards, and set a new World Record.
         </p>
+        <p id="unlockStatus" class="unlock-status hidden"></p>
         <div class="btn-row menu-actions">
           <button id="startBtn" class="primary-btn">PLAY</button>
+          <button id="continueUnlockedBtn" class="primary-btn hidden">PLAY LEVEL 2</button>
           <button id="instructionsBtn" class="secondary-btn">INSTRUCTIONS</button>
           <button id="restartFromMenuBtn" class="secondary-btn">RESTART</button>
         </div>
@@ -91,6 +93,36 @@
         <div class="btn-row">
           <button id="backFromInstructionsBtn" class="secondary-btn">BACK</button>
           <button id="playFromInstructionsBtn" class="primary-btn">PLAY</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Level Complete Screen -->
+    <div id="levelCompleteScreen" class="overlay hidden">
+      <div class="panel greeting-panel">
+        <div class="greeting-badge">★ SECTOR CLEARED ★</div>
+        <h2 id="levelCompleteTitle">LEVEL 1 COMPLETE!</h2>
+        <p id="levelCompleteGreeting" class="subtitle">
+          Outstanding work, Operator! Training Hall mastered — Level 2 is now unlocked.
+        </p>
+        <div class="unlock-banner" id="unlockBanner">🔓 LEVEL 2 UNLOCKED</div>
+        <div class="final-stats">
+          <div>
+            <span class="label">SCORE</span>
+            <span id="lcScore" class="value">0</span>
+          </div>
+          <div>
+            <span class="label">RHYTHM STREAK</span>
+            <span id="lcRhythm" class="value accent">0</span>
+          </div>
+          <div>
+            <span class="label">INTEGRITY</span>
+            <span id="lcHp" class="value gold">100%</span>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button id="nextLevelBtn" class="primary-btn">PROCEED TO LEVEL 2</button>
+          <button id="menuFromLevelBtn" class="secondary-btn">MAIN MENU</button>
         </div>
       </div>
     </div>

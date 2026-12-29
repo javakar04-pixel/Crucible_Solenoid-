@@ -10,6 +10,7 @@
   const hud = document.getElementById('hud');
   const startScreen = document.getElementById('startScreen');
   const instructionsScreen = document.getElementById('instructionsScreen');
+  const levelCompleteScreen = document.getElementById('levelCompleteScreen');
   const pauseScreen = document.getElementById('pauseScreen');
   const gameOverScreen = document.getElementById('gameOverScreen');
 
@@ -28,10 +29,20 @@
   const newRecordBadge = document.getElementById('newRecordBadge');
 
   const startBtn = document.getElementById('startBtn');
+  const continueUnlockedBtn = document.getElementById('continueUnlockedBtn');
+  const unlockStatus = document.getElementById('unlockStatus');
   const instructionsBtn = document.getElementById('instructionsBtn');
   const restartFromMenuBtn = document.getElementById('restartFromMenuBtn');
   const backFromInstructionsBtn = document.getElementById('backFromInstructionsBtn');
   const playFromInstructionsBtn = document.getElementById('playFromInstructionsBtn');
+  const nextLevelBtn = document.getElementById('nextLevelBtn');
+  const menuFromLevelBtn = document.getElementById('menuFromLevelBtn');
+  const levelCompleteTitle = document.getElementById('levelCompleteTitle');
+  const levelCompleteGreeting = document.getElementById('levelCompleteGreeting');
+  const unlockBanner = document.getElementById('unlockBanner');
+  const lcScore = document.getElementById('lcScore');
+  const lcRhythm = document.getElementById('lcRhythm');
+  const lcHp = document.getElementById('lcHp');
   const resumeBtn = document.getElementById('resumeBtn');
   const restartFromPauseBtn = document.getElementById('restartFromPauseBtn');
   const restartBtn = document.getElementById('restartBtn');
@@ -39,6 +50,7 @@
   const pauseBtn = document.getElementById('pauseBtn');
 
   const STORAGE_KEY = 'crucible_solenoid_world_record';
+  const UNLOCKED_KEY = 'crucible_solenoid_unlocked_level';
 
   // --- Procedural Web Audio Synthesizer ---
   class SoundFX {
@@ -181,6 +193,16 @@
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
         osc.start(now);
         osc.stop(now + 0.07);
+      } else if (type === 'levelComplete') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(440, now);
+        osc.frequency.setValueAtTime(554.37, now + 0.09);
+        osc.frequency.setValueAtTime(659.25, now + 0.18);
+        osc.frequency.setValueAtTime(880, now + 0.27);
+        gain.gain.setValueAtTime(0.14, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+        osc.start(now);
+        osc.stop(now + 0.55);
       }
     }
   }
@@ -192,9 +214,23 @@
   const mouse = { x: W / 2, y: H / 2, down: false };
 
   // --- Game State ---
-  let state = 'start'; // 'start' | 'playing' | 'paused' | 'gameover'
+  let state = 'start'; // 'start' | 'playing' | 'paused' | 'levelComplete' | 'gameover'
   let highScore = Number(localStorage.getItem(STORAGE_KEY) || 0);
+  let unlockedLevel = Math.max(1, Number(localStorage.getItem(UNLOCKED_KEY) || 1));
   highScoreVal.textContent = highScore.toLocaleString();
+
+  function refreshUnlockUI() {
+    if (unlockedLevel >= 2) {
+      unlockStatus.textContent = `HIGHEST UNLOCKED SECTOR: LEVEL ${unlockedLevel}`;
+      unlockStatus.classList.remove('hidden');
+      continueUnlockedBtn.textContent = `PLAY LEVEL ${unlockedLevel}`;
+      continueUnlockedBtn.classList.remove('hidden');
+    } else {
+      unlockStatus.classList.add('hidden');
+      continueUnlockedBtn.classList.add('hidden');
+    }
+  }
+  refreshUnlockUI();
 
   let score = 0;
   let multiplier = 1;
@@ -599,14 +635,14 @@
     return true;
   }
 
-  function resetGame() {
+  function resetGame(startLevel = 1) {
     score = 0;
     multiplier = 1;
     multTimer = 0;
-    wave = 1;
+    wave = Math.max(1, startLevel);
     waveSpawned = 0;
-    waveTarget = 5; // Gentle Level 1 Training Hall drone count
-    spawnTimer = 2.0; // Initial grace period in Training Hall
+    waveTarget = wave === 1 ? 5 : 8 + wave * 4;
+    spawnTimer = wave === 1 ? 2.0 : 1.0;
     shakeTime = 0;
     shakeMag = 0;
     magnetTimer = 0;
@@ -636,15 +672,80 @@
     updateHUD();
   }
 
-  function startGame() {
+  function startGame(startLevel = 1) {
     sfx.init();
-    resetGame();
+    resetGame(startLevel);
     state = 'playing';
     startScreen.classList.add('hidden');
     instructionsScreen.classList.add('hidden');
+    levelCompleteScreen.classList.add('hidden');
     pauseScreen.classList.add('hidden');
     gameOverScreen.classList.add('hidden');
     hud.classList.remove('hidden');
+  }
+
+  function completeLevel() {
+    state = 'levelComplete';
+    const nextLevel = wave + 1;
+    if (nextLevel > unlockedLevel) {
+      unlockedLevel = nextLevel;
+      localStorage.setItem(UNLOCKED_KEY, String(unlockedLevel));
+      refreshUnlockUI();
+    }
+
+    sfx.play('levelComplete');
+    // Celebration firework bursts & shockwave
+    for (const [fx, fy, col] of [
+      [W * 0.28, H * 0.35, '#fbbf24'],
+      [W * 0.72, H * 0.35, '#38bdf8'],
+      [W * 0.5, H * 0.5, '#4ade80']
+    ]) {
+      spawnParticles(fx, fy, col, 28, 250);
+    }
+    shockwaves.push({
+      x: player.x,
+      y: player.y,
+      radius: player.radius,
+      maxRadius: 280,
+      life: 0.65,
+      maxLife: 0.65
+    });
+
+    levelCompleteTitle.textContent = `LEVEL ${wave} COMPLETE!`;
+    levelCompleteGreeting.textContent =
+      wave === 1
+        ? 'Greetings, Operator! Foundry Training Hall mastered — welcome to Sector 2!'
+        : `Great job, Operator! Sector ${wave} cleared. Ready for Level ${nextLevel}?`;
+    unlockBanner.textContent = `🔓 LEVEL ${nextLevel} UNLOCKED`;
+    nextLevelBtn.textContent = `PROCEED TO LEVEL ${nextLevel}`;
+    lcScore.textContent = score.toLocaleString();
+    lcRhythm.textContent = rhythmStreak > 0 ? `🔥 ${rhythmStreak}` : '0';
+    lcHp.textContent = `${Math.round((player.hp / player.maxHp) * 100)}%`;
+
+    levelCompleteScreen.classList.remove('hidden');
+  }
+
+  function proceedToNextLevel() {
+    wave++;
+    waveSpawned = 0;
+    waveTarget = 8 + wave * 4;
+    spawnTimer = 1.2;
+    player.hp = Math.min(player.maxHp, player.hp + 20);
+    bullets = [];
+    orbs = [];
+    state = 'playing';
+    levelCompleteScreen.classList.add('hidden');
+    sfx.play('wave');
+    addFloatingText(player.x, player.y - 30, `WELCOME TO LEVEL ${wave}!`, '#fbbf24');
+    updateHUD();
+  }
+
+  function returnToMainMenu() {
+    state = 'start';
+    levelCompleteScreen.classList.add('hidden');
+    hud.classList.add('hidden');
+    startScreen.classList.remove('hidden');
+    refreshUnlockUI();
   }
 
   function showInstructions() {
@@ -1030,7 +1131,7 @@
       sfx.play('shoot');
     }
 
-    // Wave spawning
+    // Wave / Level completion check
     if (waveSpawned < waveTarget) {
       spawnTimer -= dt;
       if (spawnTimer <= 0) {
@@ -1039,14 +1140,8 @@
         spawnTimer = wave === 1 ? 1.7 : Math.max(0.28, 1.05 - wave * 0.06);
       }
     } else if (enemies.length === 0) {
-      wave++;
-      waveSpawned = 0;
-      waveTarget = 8 + wave * 4;
-      spawnTimer = 1.2;
-      player.hp = Math.min(player.maxHp, player.hp + 15);
-      sfx.play('wave');
-      const label = wave === 2 ? 'TRAINING COMPLETE! SECTOR 2' : `WAVE ${wave}`;
-      addFloatingText(player.x, player.y - 28, label, '#38bdf8');
+      completeLevel();
+      return;
     }
 
     // Update bullets & Mirror Panel ricochets
@@ -1912,6 +2007,23 @@
     }
     if (state === 'playing') {
       update(dt);
+    } else if (state === 'levelComplete') {
+      // Animate celebration particles & shockwaves during greeting overlay
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.life -= dt;
+        if (p.life <= 0) { particles.splice(i, 1); continue; }
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vx *= Math.pow(0.12, dt);
+        p.vy *= Math.pow(0.12, dt);
+      }
+      for (let i = shockwaves.length - 1; i >= 0; i--) {
+        const sw = shockwaves[i];
+        sw.life -= dt;
+        if (sw.life <= 0) { shockwaves.splice(i, 1); continue; }
+        sw.radius = player.radius + (sw.maxRadius - player.radius) * (1 - sw.life / sw.maxLife);
+      }
     }
     draw();
     requestAnimationFrame(loop);
@@ -1968,13 +2080,16 @@
   });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
-  startBtn.addEventListener('click', startGame);
-  restartFromMenuBtn.addEventListener('click', startGame);
+  startBtn.addEventListener('click', () => startGame(1));
+  continueUnlockedBtn.addEventListener('click', () => startGame(unlockedLevel));
+  restartFromMenuBtn.addEventListener('click', () => startGame(1));
   instructionsBtn.addEventListener('click', showInstructions);
   backFromInstructionsBtn.addEventListener('click', hideInstructions);
-  playFromInstructionsBtn.addEventListener('click', startGame);
-  restartBtn.addEventListener('click', startGame);
-  restartFromPauseBtn.addEventListener('click', startGame);
+  playFromInstructionsBtn.addEventListener('click', () => startGame(1));
+  nextLevelBtn.addEventListener('click', proceedToNextLevel);
+  menuFromLevelBtn.addEventListener('click', returnToMainMenu);
+  restartBtn.addEventListener('click', () => startGame(1));
+  restartFromPauseBtn.addEventListener('click', () => startGame(1));
   resumeBtn.addEventListener('click', togglePause);
   pauseBtn.addEventListener('click', togglePause);
   muteBtn.addEventListener('click', () => {
