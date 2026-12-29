@@ -226,6 +226,14 @@
   let rhythmStreak = 0;
   let targetSwitchId = 1;
 
+  // Level 1 Training Hall progress
+  const training = {
+    moved: false,
+    jumped: false,
+    switched: false,
+    fired: false
+  };
+
   // Floating forge embers (replacing space stars)
   const embers = Array.from({ length: 65 }, () => ({
     x: Math.random() * W,
@@ -558,6 +566,7 @@
     }
 
     sfx.play('pinlock');
+    training.switched = true;
     return true;
   }
 
@@ -567,13 +576,17 @@
     multTimer = 0;
     wave = 1;
     waveSpawned = 0;
-    waveTarget = 8;
-    spawnTimer = 0.6;
+    waveTarget = 5; // Gentle Level 1 Training Hall drone count
+    spawnTimer = 2.0; // Initial grace period in Training Hall
     shakeTime = 0;
     shakeMag = 0;
     magnetTimer = 0;
     beatTimer = 0;
     rhythmStreak = 0;
+    training.moved = false;
+    training.jumped = false;
+    training.switched = false;
+    training.fired = false;
 
     player = createPlayer();
     bullets = [];
@@ -711,13 +724,13 @@
     else if (side === 2) { x = Math.random() * W; y = H + pad; }
     else { x = -pad; y = Math.random() * H; }
 
-    // Choose enemy archetype based on wave
+    // Choose enemy archetype based on wave (Level 1 Training Hall only spawns gentle training seekers)
     const roll = Math.random();
     let type = 'seeker';
     if (wave >= 2 && roll > 0.65) type = 'dasher';
     if (wave >= 3 && roll > 0.85) type = 'heavy';
 
-    const scale = 1 + (wave - 1) * 0.12;
+    const scale = wave === 1 ? 0.75 : 1 + (wave - 1) * 0.12;
     if (type === 'seeker') {
       enemies.push({
         type,
@@ -725,8 +738,8 @@
         radius: 13,
         hp: Math.round(20 * scale),
         maxHp: Math.round(20 * scale),
-        speed: 115 + wave * 6,
-        color: '#f43f5e',
+        speed: wave === 1 ? 78 : 115 + wave * 6,
+        color: wave === 1 ? '#38bdf8' : '#f43f5e',
         points: 100,
         stun: 0
       });
@@ -838,6 +851,7 @@
     if (keys.has('KeyD') || keys.has('ArrowRight')) ax += 1;
 
     if (ax !== 0 || ay !== 0) {
+      training.moved = true;
       const len = Math.hypot(ax, ay);
       ax /= len;
       ay /= len;
@@ -885,6 +899,7 @@
     }
 
     if (player.jumpBuffer > 0 && player.coyoteTimer > 0) {
+      training.jumped = true;
       player.vz = 560;
       player.grounded = false;
       player.coyoteTimer = 0;
@@ -925,6 +940,7 @@
 
     // Firing (Mouse Left-Click or F)
     if ((mouse.down || keys.has('KeyF')) && player.fireCooldown <= 0) {
+      training.fired = true;
       player.fireCooldown = 0.13;
       const speed = 640;
       const muzzleX = player.x + Math.cos(player.angle) * 20;
@@ -946,7 +962,7 @@
       if (spawnTimer <= 0) {
         spawnEnemy();
         waveSpawned++;
-        spawnTimer = Math.max(0.28, 1.05 - wave * 0.06);
+        spawnTimer = wave === 1 ? 1.7 : Math.max(0.28, 1.05 - wave * 0.06);
       }
     } else if (enemies.length === 0) {
       wave++;
@@ -955,7 +971,8 @@
       spawnTimer = 1.2;
       player.hp = Math.min(player.maxHp, player.hp + 15);
       sfx.play('wave');
-      addFloatingText(player.x, player.y - 28, `WAVE ${wave}`, '#38bdf8');
+      const label = wave === 2 ? 'TRAINING COMPLETE! SECTOR 2' : `WAVE ${wave}`;
+      addFloatingText(player.x, player.y - 28, label, '#38bdf8');
     }
 
     // Update bullets & Mirror Panel ricochets
@@ -1107,7 +1124,7 @@
 
       // Player collision (can jump over ground enemies when airborne)
       if (player.invuln <= 0 && player.z < 18 && dist < e.radius + player.radius) {
-        player.hp -= 20;
+        player.hp -= wave === 1 ? 10 : 20;
         player.invuln = 0.85;
         sfx.play('damage');
         addShake(9, 0.25);
@@ -1549,6 +1566,10 @@
       return;
     }
 
+    if (wave === 1) {
+      drawTrainingHallMarkings();
+    }
+
     drawSolenoids();
     drawPinLocks();
     drawMirrors();
@@ -1708,6 +1729,48 @@
     }
     ctx.globalAlpha = 1;
 
+    if (wave === 1 && state === 'playing') {
+      drawTrainingBanner();
+    }
+
+    ctx.restore();
+  }
+
+  function drawTrainingHallMarkings() {
+    ctx.save();
+    ctx.font = '800 13px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.28)';
+    ctx.fillText('SECTOR 01 // FOUNDRY TRAINING HALL', W / 2, H / 2 + 132);
+    ctx.restore();
+  }
+
+  function drawTrainingBanner() {
+    let prompt = 'TRAINING: CLEAR REMAINING TRAINING DRONES!';
+    if (!training.moved || !training.jumped) {
+      prompt = 'TRAINING [1/4]: MOVE WITH [W A S D] & JUMP WITH [SPACE]';
+    } else if (!training.switched) {
+      prompt = 'TRAINING [2/4]: STEP ON A GLOWING SWITCH (OR PRESS [E]) TO ACTIVATE SOLENOID';
+    } else if (!training.fired) {
+      prompt = 'TRAINING [3/4]: AIM WITH MOUSE & FIRE [CLICK / F] (BOUNCE OFF MIRRORS!)';
+    }
+
+    ctx.save();
+    const boxW = Math.min(W - 80, 620);
+    const boxX = (W - boxW) / 2;
+    const boxY = H - 56;
+    ctx.fillStyle = 'rgba(14, 16, 21, 0.86)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(boxX, boxY, boxW, 28, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '700 12px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#e0f2fe';
+    ctx.fillText(prompt, W / 2, boxY + 18);
     ctx.restore();
   }
 
