@@ -255,6 +255,7 @@
   let mirrors = [];
   let mirrorReceivers = [];
   let slagHazards = [];
+  let movingHazards = [];
   let splitDividers = [];
   let slagBurnTimer = 0;
   let envTime = 0;
@@ -265,15 +266,15 @@
   let targetSwitchId = 1;
 
   function getBeatDuration() {
-    return Math.max(0.28, 0.5 - (wave - 1) * 0.07);
+    return Math.max(0.24, 0.5 - (wave - 1) * 0.09);
   }
 
   function getBeatWindow() {
-    return Math.min(0.14, getBeatDuration() * 0.28);
+    return Math.min(0.13, getBeatDuration() * 0.27);
   }
 
   function getSequenceTimeLimit() {
-    return Math.max(4.5, 8.2 - (wave - 1) * 1.1);
+    return Math.max(3.0, 6.8 - (wave - 1) * 1.3);
   }
 
   // Level 2+ Dual Target Solenoid Challenge state
@@ -588,12 +589,29 @@
 
   function setupLevelLayout(level) {
     slagHazards = createSlagHazards(level);
+    movingHazards = createMovingHazards(level);
     splitDividers = createSplitDividers(level);
     mirrors = createMirrors(level);
     mirrorReceivers = createMirrorReceivers(level);
     for (const div of splitDividers) {
       resolveCircleRect(player, div);
     }
+  }
+
+  function createMovingHazards(level = 1) {
+    if (level === 1) {
+      return [
+        { x1: 350, y1: 520, x2: 610, y2: 520, x: 480, y: 520, radius: 16, speed: 1.4, phase: 0, rot: 0 }
+      ];
+    }
+    const hazards = [
+      { x1: 355, y1: 120, x2: 605, y2: 120, x: 480, y: 120, radius: 17, speed: 2.1, phase: 0, rot: 0 },
+      { x1: 355, y1: 520, x2: 605, y2: 520, x: 480, y: 520, radius: 17, speed: 2.1, phase: Math.PI, rot: 0 }
+    ];
+    if (level >= 3) {
+      hazards.push({ x1: 56, y1: 140, x2: 56, y2: 500, x: 56, y: 320, radius: 18, speed: 1.85, phase: 1.2, rot: 0 });
+    }
+    return hazards;
   }
 
   function createMirrors(level = 1) {
@@ -1204,6 +1222,35 @@
       }
     }
 
+    // Moving Foundry Saw Hazards & Circle-vs-Circle Collision (jump with Space to clear)
+    for (const hz of movingHazards) {
+      hz.phase += hz.speed * dt;
+      hz.rot += 8.5 * dt;
+      const t = 0.5 + 0.5 * Math.sin(hz.phase);
+      hz.x = hz.x1 + (hz.x2 - hz.x1) * t;
+      hz.y = hz.y1 + (hz.y2 - hz.y1) * t;
+
+      const hdx = player.x - hz.x;
+      const hdy = player.y - hz.y;
+      const hdist = Math.hypot(hdx, hdy) || 1;
+      if (player.invuln <= 0 && player.z < 18 && hdist < player.radius + hz.radius - 2) {
+        player.hp -= wave === 1 ? 15 : 24;
+        player.invuln = 0.85;
+        player.vx = (hdx / hdist) * 320;
+        player.vy = (hdy / hdist) * 320;
+        sfx.play('damage');
+        addShake(9, 0.25);
+        spawnParticles(player.x, player.y, '#ef4444', 14, 210);
+        addFloatingText(player.x, player.y - 24, 'SAW HIT! JUMP [SPACE]', '#f43f5e');
+        if (player.hp <= 0) {
+          player.hp = 0;
+          updateHUD();
+          endGame();
+          return;
+        }
+      }
+    }
+
     // Split-Lane Foundry Divider collisions (Level 2+)
     for (const div of splitDividers) {
       resolveCircleRect(player, div);
@@ -1413,17 +1460,28 @@
       }
       if (hitReceiver) continue;
 
-      // Split-Lane Divider blocks bullets (encourages mirror ricochets & lane positioning)
-      let hitDivider = false;
+      // Split-Lane Divider & Locked Pin Lock bullet collision
+      let hitSolid = false;
       for (const div of splitDividers) {
-        if (b.x >= div.x && b.x <= div.x + div.w && b.y >= div.y && b.y <= div.y + div.h) {
+        if (b.x + b.radius >= div.x && b.x - b.radius <= div.x + div.w && b.y + b.radius >= div.y && b.y - b.radius <= div.y + div.h) {
           spawnParticles(b.x, b.y, '#fb923c', 4, 90);
           bullets.splice(i, 1);
-          hitDivider = true;
+          hitSolid = true;
           break;
         }
       }
-      if (hitDivider) continue;
+      if (!hitSolid) {
+        for (const lock of pinLocks) {
+          if (!lock.locked) continue;
+          if (b.x + b.radius >= lock.x && b.x - b.radius <= lock.x + lock.w && b.y + b.radius >= lock.y && b.y - b.radius <= lock.y + lock.h) {
+            spawnParticles(b.x, b.y, '#f59e0b', 4, 90);
+            bullets.splice(i, 1);
+            hitSolid = true;
+            break;
+          }
+        }
+      }
+      if (hitSolid) continue;
 
       if (b.x < -20 || b.x > W + 20 || b.y < -20 || b.y > H + 20) {
         bullets.splice(i, 1);
@@ -1463,7 +1521,7 @@
         sol.timer -= dt;
         if (sol.timer <= 0) {
           sol.state = 'cooldown';
-          sol.timer = Math.max(2.6, sol.cooldownDuration - (wave - 1) * 0.55);
+          sol.timer = Math.max(1.8, 3.8 - (wave - 1) * 0.5);
           for (const lock of pinLocks) {
             if (lock.solenoidId === sol.id) {
               lock.locked = true;
@@ -1520,6 +1578,14 @@
 
       e.x += e.vx * dt;
       e.y += e.vy * dt;
+
+      // Proper enemy collision with Split-Lane Dividers & Locked Pin Locks
+      for (const div of splitDividers) {
+        resolveCircleRect(e, div);
+      }
+      for (const lock of pinLocks) {
+        if (lock.locked) resolveCircleRect(e, lock);
+      }
 
       if (e.hp <= 0) {
         if (inSolenoidField) {
@@ -1880,6 +1946,59 @@
     }
   }
 
+  function drawMovingHazards() {
+    for (const hz of movingHazards) {
+      // 1. Floor rail track
+      ctx.save();
+      ctx.strokeStyle = '#272c38';
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(hz.x1, hz.y1);
+      ctx.lineTo(hz.x2, hz.y2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(hz.x1, hz.y1);
+      ctx.lineTo(hz.x2, hz.y2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 2. Spinning serrated saw disc
+      ctx.translate(hz.x, hz.y);
+      ctx.rotate(hz.rot);
+
+      ctx.fillStyle = '#334155';
+      ctx.strokeStyle = '#f43f5e';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      const teeth = 10;
+      for (let k = 0; k < teeth * 2; k++) {
+        const a = (k * Math.PI) / teeth;
+        const r = k % 2 === 0 ? hz.radius + 3 : hz.radius - 3;
+        const px = Math.cos(a) * r;
+        const py = Math.sin(a) * r;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Hot molten hub
+      ctx.fillStyle = '#fb923c';
+      ctx.shadowColor = '#f43f5e';
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
   function drawSplitDividers() {
     for (const div of splitDividers) {
       ctx.save();
@@ -2134,6 +2253,7 @@
     }
 
     drawSlagHazards();
+    drawMovingHazards();
     drawSplitDividers();
     drawSolenoids();
     drawPinLocks();
@@ -2323,17 +2443,18 @@
   function drawDualChallengeBanner() {
     const bpm = Math.round(60 / getBeatDuration());
     const needed = dualTargetIds.length;
-    let text = `SWITCH SEQUENCE (${dualChallengesCleared} CLEARED • ${bpm} BPM): HIT ${needed} [DUAL TARGET] SWITCHES!`;
+    const urgent = dualHitIds.size > 0 && dualSyncTimer < 2.2;
+    let text = `RAPID SWITCH SEQUENCE (${dualChallengesCleared} CLEARED • ${bpm} BPM): HIT ${needed} [DUAL TARGET] SWITCHES!`;
     if (dualHitIds.size > 0) {
-      text = `SEQUENCE ${dualHitIds.size}/${needed} LOCKED! HIT NEXT TARGET WITHIN ${dualSyncTimer.toFixed(1)}s!`;
+      text = `${urgent ? 'HURRY! ' : ''}SEQUENCE ${dualHitIds.size}/${needed} LOCKED! ${dualSyncTimer.toFixed(1)}s LEFT!`;
     }
 
     ctx.save();
     const boxW = Math.min(W - 60, 680);
     const boxX = (W - boxW) / 2;
     const boxY = H - 56;
-    ctx.fillStyle = 'rgba(14, 16, 21, 0.88)';
-    ctx.strokeStyle = dualHitIds.size === 1 ? 'rgba(244, 63, 94, 0.75)' : 'rgba(245, 158, 11, 0.45)';
+    ctx.fillStyle = urgent ? 'rgba(69, 10, 10, 0.92)' : 'rgba(14, 16, 21, 0.88)';
+    ctx.strokeStyle = dualHitIds.size > 0 ? 'rgba(244, 63, 94, 0.85)' : 'rgba(245, 158, 11, 0.45)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.roundRect(boxX, boxY, boxW, 28, 8);
