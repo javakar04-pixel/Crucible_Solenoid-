@@ -259,12 +259,22 @@
   let slagBurnTimer = 0;
   let envTime = 0;
 
-  // Rhythmic Challenge state (120 BPM foundry beat = 0.5s per beat)
-  const BEAT_DURATION = 0.5;
-  const BEAT_WINDOW = 0.14;
+  // Rhythmic Challenge state (tempo & switch sequence speed scale with level)
   let beatTimer = 0;
   let rhythmStreak = 0;
   let targetSwitchId = 1;
+
+  function getBeatDuration() {
+    return Math.max(0.28, 0.5 - (wave - 1) * 0.07);
+  }
+
+  function getBeatWindow() {
+    return Math.min(0.14, getBeatDuration() * 0.28);
+  }
+
+  function getSequenceTimeLimit() {
+    return Math.max(4.5, 8.2 - (wave - 1) * 1.1);
+  }
 
   // Level 2+ Dual Target Solenoid Challenge state
   let dualTargetIds = [1, 4];
@@ -644,7 +654,9 @@
   }
 
   function isOnBeat() {
-    return beatTimer <= BEAT_WINDOW || beatTimer >= BEAT_DURATION - BEAT_WINDOW;
+    const dur = getBeatDuration();
+    const win = getBeatWindow();
+    return beatTimer <= win || beatTimer >= dur - win;
   }
 
   function pickNextTargetSwitch(excludeId = -1) {
@@ -656,11 +668,17 @@
   }
 
   function pickDualTargets() {
-    const upper = [1, 2];
-    const lower = [3, 4];
-    const u = upper[Math.floor(Math.random() * upper.length)];
-    const l = lower[Math.floor(Math.random() * lower.length)];
-    dualTargetIds = [u, l];
+    if (wave >= 3) {
+      // Level 3+: 3-switch rapid sequence across lanes
+      const all = [1, 2, 3, 4].sort(() => Math.random() - 0.5);
+      dualTargetIds = all.slice(0, 3);
+    } else {
+      const upper = [1, 2];
+      const lower = [3, 4];
+      const u = upper[Math.floor(Math.random() * upper.length)];
+      const l = lower[Math.floor(Math.random() * lower.length)];
+      dualTargetIds = [u, l];
+    }
     dualHitIds.clear();
     dualSyncTimer = 0;
   }
@@ -719,15 +737,23 @@
     sfx.play('pinlock');
     training.switched = true;
 
-    // Level 2+ Dual Target Solenoid Challenge
-    if (wave >= 2 && dualTargetIds.includes(sol.id)) {
+    // Level 2+ Multi-Switch Sequence Challenge (2 targets in Lv2, 3 rapid targets in Lv3+)
+    if (wave >= 2 && dualTargetIds.includes(sol.id) && !dualHitIds.has(sol.id)) {
       dualHitIds.add(sol.id);
-      if (dualHitIds.size === 1) {
-        dualSyncTimer = 8.5;
-        addFloatingText(sol.sx, sol.sy - 42, 'DUAL SYNC 1/2! HIT 2ND TARGET!', '#f43f5e');
-      } else if (dualHitIds.size >= 2) {
+      const needed = dualTargetIds.length;
+      if (dualHitIds.size < needed) {
+        if (dualHitIds.size === 1) {
+          dualSyncTimer = getSequenceTimeLimit();
+        }
+        addFloatingText(
+          sol.sx,
+          sol.sy - 42,
+          `SEQUENCE ${dualHitIds.size}/${needed}! ${dualSyncTimer.toFixed(1)}s`,
+          '#f43f5e'
+        );
+      } else {
         dualChallengesCleared++;
-        const dualBonus = 800 * multiplier;
+        const dualBonus = (needed >= 3 ? 1200 : 800) * multiplier;
         score += dualBonus;
         player.hp = Math.min(player.maxHp, player.hp + 15);
         player.pulseCooldown = 0;
@@ -735,10 +761,9 @@
         addShake(9, 0.28);
 
         const sA = solenoids.find((s) => s.id === dualTargetIds[0]);
-        const sB = solenoids.find((s) => s.id === dualTargetIds[1]);
+        const sB = solenoids.find((s) => s.id === dualTargetIds[dualTargetIds.length - 1]);
         if (sA && sB) {
           dualArcFlash = { x1: sA.x, y1: sA.y, x2: sB.x, y2: sB.y, life: 0.75 };
-          // Zap all enemies caught between or near the dual solenoids
           for (let i = enemies.length - 1; i >= 0; i--) {
             const en = enemies[i];
             en.hp -= 45;
@@ -747,7 +772,12 @@
             if (en.hp <= 0) destroyEnemy(i);
           }
         }
-        addFloatingText(player.x, player.y - 36, `DUAL SOLENOID SYNC! +${dualBonus}`, '#fbbf24');
+        addFloatingText(
+          player.x,
+          player.y - 36,
+          needed >= 3 ? `TRIPLE SEQUENCE! +${dualBonus}` : `DUAL SOLENOID SYNC! +${dualBonus}`,
+          '#fbbf24'
+        );
         pickDualTargets();
       }
     }
@@ -1101,10 +1131,11 @@
   }
 
   function update(dt) {
-    // Advance foundry beat clock (120 BPM)
+    // Advance foundry beat clock (tempo scales with level)
+    const beatDur = getBeatDuration();
     beatTimer += dt;
-    if (beatTimer >= BEAT_DURATION) {
-      beatTimer -= BEAT_DURATION;
+    if (beatTimer >= beatDur) {
+      beatTimer -= beatDur;
       sfx.play('beat');
     }
 
@@ -1432,7 +1463,7 @@
         sol.timer -= dt;
         if (sol.timer <= 0) {
           sol.state = 'cooldown';
-          sol.timer = sol.cooldownDuration;
+          sol.timer = Math.max(2.6, sol.cooldownDuration - (wave - 1) * 0.55);
           for (const lock of pinLocks) {
             if (lock.solenoidId === sol.id) {
               lock.locked = true;
@@ -1789,7 +1820,7 @@
 
       // Rhythmic contracting timing ring on armed switches
       if (isReady) {
-        const beatFrac = beatTimer / BEAT_DURATION;
+        const beatFrac = beatTimer / getBeatDuration();
         const ringR = 16 + (1 - beatFrac) * 22;
         ctx.strokeStyle = onBeatNow ? '#fbbf24' : (isTarget ? 'rgba(244, 63, 94, 0.75)' : 'rgba(56, 189, 248, 0.45)');
         ctx.lineWidth = onBeatNow ? 3 : 1.75;
@@ -2290,9 +2321,11 @@
   }
 
   function drawDualChallengeBanner() {
-    let text = `DUAL TARGET SOLENOID CHALLENGE (${dualChallengesCleared} CLEARED): HIT BOTH [DUAL TARGET] SWITCHES!`;
-    if (dualHitIds.size === 1) {
-      text = `DUAL SYNC 1/2 LOCKED! HIT 2ND [DUAL TARGET] WITHIN ${dualSyncTimer.toFixed(1)}s!`;
+    const bpm = Math.round(60 / getBeatDuration());
+    const needed = dualTargetIds.length;
+    let text = `SWITCH SEQUENCE (${dualChallengesCleared} CLEARED • ${bpm} BPM): HIT ${needed} [DUAL TARGET] SWITCHES!`;
+    if (dualHitIds.size > 0) {
+      text = `SEQUENCE ${dualHitIds.size}/${needed} LOCKED! HIT NEXT TARGET WITHIN ${dualSyncTimer.toFixed(1)}s!`;
     }
 
     ctx.save();
